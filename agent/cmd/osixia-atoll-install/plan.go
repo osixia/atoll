@@ -2,10 +2,12 @@ package main
 
 import (
 	"bufio"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/osixia/atoll/agent/internal/enrollment"
@@ -13,6 +15,7 @@ import (
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
 	installv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/install/v1"
 	"github.com/osixia/atoll/contracts/installmedia"
+	"github.com/osixia/atoll/contracts/policy"
 )
 
 // The plan of the organization file (ARCHITECTURE.md 6.0, « Plan
@@ -149,4 +152,27 @@ func keyboardIn(rules io.Reader, layout, variant string) error {
 		return errors.New("unknown keyboard " + layout + "+" + variant)
 	}
 	return nil
+}
+
+// keepUpdateSource leaves in data, for osixia-atoll-agent, where the plan
+// says the updates of the system come from; nothing without. It is of no
+// use to the installation, which takes the system from its own key.
+func keepUpdateSource(data string, p *enrollmentv1.InstallationPlan) error {
+	s := p.GetSource()
+	if s == nil {
+		return nil
+	}
+	source, err := policy.PlannedUpdateSource(s.Url, s.AuthorityDer)
+	if err != nil {
+		return err
+	}
+	raw, err := json.Marshal(source)
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(data, installmedia.UpdateSourceFile)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(path, raw, 0o600)
 }

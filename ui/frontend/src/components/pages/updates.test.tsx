@@ -232,11 +232,14 @@ test('an islet whose reset is forbidden cannot be made again, unless the policy 
 });
 
 test('the source of the updates is said when the organisation chose it, without anything to change', () => {
-  const page = (source?: string) => <TooltipProvider><UpdatesPage state={{...offer, locked: {updateSource: 'all'}, systemUpdate: {...offer.systemUpdate!, source}} as State} busy={false} run={run}/></TooltipProvider>;
+  const page = (source?: string, locked: State['locked'] = {updateSource: 'all'}) => <TooltipProvider><UpdatesPage state={{...offer, locked, systemUpdate: {...offer.systemUpdate!, source}} as State} busy={false} run={run}/></TooltipProvider>;
   const view = render(page());
   try {
     assert.doesNotMatch(view.container.textContent ?? '', /Origine des mises à jour/);
     view.rerender(page('miroir.example.org'));
     assert.match(view.container.textContent ?? '', /Origine des mises à jour.*miroir\.example\.org.*par votre organisation/);
+    // Of the organisation file, without the MDM.
+    view.rerender(page('miroir.example.org', {}));
+    assert.match(view.container.textContent ?? '', /miroir\.example\.org.*par l’administrateur/);
   } finally { view.unmount(); }
 });

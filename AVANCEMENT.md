@@ -59,7 +59,7 @@ Vérifier C21 sur une installation réelle. Pour C24, distinguer la portée des 
 - À la première étiquette, vérifier `system-test` sur GitHub (essayé seulement hors de la VM, avec l’OSTree reconstruit d’une ISO) et mesurer sa durée, pour choisir s’il tourne aussi à chaque push.
 - Signature des fichiers de démarrage par l’organisation qui le souhaite ([§6.0.1](architecture/identites-et-coffres.md#s6-0-1)).
 - Remplacer [l’image quotidienne épinglée](system-builder/internal/system/vm.go) quand une image publiée sera disponible. Alléger l’initramfs et mesurer l’effet de la décompression des firmwares sur les deltas dans [PERFORMANCE.md](PERFORMANCE.md).
-- Configurer la source des mises à jour du système dans le fichier d’organisation et l’installateur, pour le dépôt Osixia, un miroir ou le dépôt de l’organisation. Sur notre ISO, avec la source donnée par le MDM (`updateSource`), essayer un vrai miroir : recherche, téléchargement repris après une coupure, source retirée puis changée pendant un téléchargement, certificat du serveur expiré. Prévoir les commandes de consultation de la version et de l’état du poste.
+- Sur notre ISO reconstruite, avec la source donnée par le plan d’installation (`osixia-atoll-org file -update-url`), puis par le MDM (`updateSource`) à sa place, essayer un vrai miroir : recherche, téléchargement repris après une coupure, source retirée puis changée pendant un téléchargement, certificat du serveur expiré. Prévoir les commandes de consultation de la version et de l’état du poste.
 - Traduire en anglais l’installation, le démarrage, la session et la récupération. Vérifier les messages en cas d’échec des actions d’un îlot sur le poste.
 - Essayer un `.deb` construit avec `DISTRIBUTIONS`, installé sur une distribution déclarée puis sur une autre, pour voir l’avis d’« À propos » ([§13.3](architecture/mises-a-jour.md#s13-3)).
 
@@ -111,7 +111,7 @@ Vérifier C21 sur une installation réelle. Pour C24, distinguer la portée des 
 
 ### Fichier d’organisation et installation autonome
 
-- Compléter le schéma du plan d’installation ([§6.0](architecture/installation.md#s6-0)) pour les disques, le Wi-Fi de préparation et la source du système.
+- Compléter le schéma du plan d’installation ([§6.0](architecture/installation.md#s6-0)) pour les disques et le Wi-Fi de préparation.
 - **Plan d’installation** ([§6.0](architecture/installation.md#s6-0)) : à essayer avec l’ISO reconstruite, le fichier posé sur une clé puis scellé. Avec la chaîne renforcée exigée, vérifier l’arrêt sans TPM 2.0, puis hors du mode Setup, le disque inchangé, et l’installation quand les deux sont là ; vérifier aussi l’arrêt sur un autre modèle et sur un autre numéro de série.
 - Prévoir l’export destiné au fichier d’organisation et la réutilisation de l’export conservé comme modèle ([§8.6](architecture/politiques.md#s8-6)). Vérifier que l’usage reste distinct d’un export sans protection donné à `osixia-atoll-org file -export`.
 

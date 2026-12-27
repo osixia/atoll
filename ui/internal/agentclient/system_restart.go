@@ -29,3 +29,14 @@ func (c *Client) SystemRestart() SystemRestart {
 	}
 	return c.restart
 }
+
+// SystemSource is the name of the server of the organisation the updates of
+// the system come from, as osixia-atoll-agent says it; empty without.
+func (c *Client) SystemSource() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.state.Available {
+		return ""
+	}
+	return c.source
+}

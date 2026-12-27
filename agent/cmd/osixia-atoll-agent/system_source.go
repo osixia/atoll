@@ -107,8 +107,9 @@ type systemOrigin struct {
 	authorities []byte
 }
 
-// The address comes only from the signed document of the MDM or from the
-// installed image. Never accept a caller's URL, a local download path or a
+// The address comes only from the signed document of the MDM, from the
+// installation plan of the signed organisation file or from the installed
+// image. Never accept a caller's URL, a local download path or a
 // trust key. The authorities of the publication certify its own server
 // alone, never the one of the organisation.
 func chosenSystemOrigin(installed string, chosen policy.UpdateSource, publication []byte) (systemOrigin, error) {
@@ -189,6 +190,8 @@ type systemOperations struct {
 	source              *policy.UpdateSource
 	readBytes, keyBytes uint64
 	lastNotice          time.Time
+	// planned is the source of the installation plan (plannedSource).
+	planned policy.UpdateSource
 }
 
 func (s *systemOperations) stop() {
@@ -414,13 +417,13 @@ func (s *systemOperations) wrap(lifetime context.Context, call func(context.Cont
 		online := r.UsbFile == nil
 		var source policy.UpdateSource
 		if online {
-			source = computer().SystemSource()
+			source = s.chosen(computer())
 			s.readFrom(&source)
 		}
 		valid := func() bool {
 			return op.Err() == nil && open() && (usb == nil || usb == usbNow()) && !isletfile.Revoked(p.trusted, revoked()) &&
 				(!write || (applied().SystemKeyAllowed() && usb.CanWriteUpdate(r.UsbDevice))) && (!(prepare || write) || !low()) && !s.waits() &&
-				(!online || !s.leaves(computer().SystemSource()))
+				(!online || !s.leaves(s.chosen(computer())))
 		}
 		if !valid() {
 			reason = "interrupted"
@@ -707,16 +710,20 @@ func (s *systemOperations) measure(src systemSource) systemSource {
 
 // Include the same counts on concurrent requests so that an unrelated
 // action cannot clear the progress last seen by the watch.
-func (s *systemOperations) withProgress(call func(context.Context, *agentv1.Request) *agentv1.Response, open func() bool) func(context.Context, *agentv1.Request) *agentv1.Response {
+func (s *systemOperations) withProgress(call func(context.Context, *agentv1.Request) *agentv1.Response, open func() bool, computer func() policy.Computer) func(context.Context, *agentv1.Request) *agentv1.Response {
 	return func(ctx context.Context, r *agentv1.Request) *agentv1.Response {
 		response := call(ctx, r)
 		s.mu.Lock()
 		read, key := s.readBytes, s.keyBytes
 		active := s.cancel != nil
 		s.mu.Unlock()
-		if active && open() {
+		if !open() {
+			return response
+		}
+		if active {
 			response.SystemReadBytes, response.SystemKeyBytes = read, key
 		}
+		response.SystemSource = s.chosen(computer()).Host()
 		return response
 	}
 }

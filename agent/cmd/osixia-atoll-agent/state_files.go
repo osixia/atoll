@@ -22,6 +22,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/policystore"
 	"github.com/osixia/atoll/agent/internal/statecopy"
 	"github.com/osixia/atoll/agent/internal/vpn"
+	"github.com/osixia/atoll/contracts/installmedia"
 	"github.com/osixia/atoll/contracts/strictjson"
 )
 
@@ -179,6 +180,8 @@ var stateFiles = []stateFile{
 	{pattern: secureJournalState, class: stateApart},
 	{pattern: mdmJournalFile, class: stateApart},
 	{pattern: "secure-journal-audit", class: stateApart},
+	// Written by the installation alone (planned_source.go).
+	{pattern: filepath.Base(installmedia.UpdateSourceFile), class: stateApart},
 	{pattern: "dbx-written", class: stateApart},
 	// An operation cut, given again by who asked it; large, or with a code:
 	// never copied.

@@ -7171,6 +7171,9 @@ type Response struct {
 	// The update of the system ready, while the configuration of the computer
 	// gives a delay to restart; absent, nothing asks for a restart.
 	SystemInstall *SystemInstall `protobuf:"bytes,171,opt,name=system_install,json=systemInstall,proto3" json:"system_install,omitempty"`
+	// On our ISO, the name of the server of the organisation the updates of
+	// the system come from (ARCHITECTURE.md 13.3); empty, that of the system.
+	SystemSource string `protobuf:"bytes,172,opt,name=system_source,json=systemSource,proto3" json:"system_source,omitempty"`
 	// On our ISO, how this computer would be erased (ACTION_ERASE_COMPUTER).
 	ComputerErase *ComputerErase `protobuf:"bytes,170,opt,name=computer_erase,json=computerErase,proto3" json:"computer_erase,omitempty"`
 	// The islets of the person that the policy refuses, or brought and no
@@ -8094,6 +8097,13 @@ func (x *Response) GetSystemInstall() *SystemInstall {
 		return x.SystemInstall
 	}
 	return nil
+}
+
+func (x *Response) GetSystemSource() string {
+	if x != nil {
+		return x.SystemSource
+	}
+	return ""
 }
 
 func (x *Response) GetComputerErase() *ComputerErase {
@@ -13108,7 +13118,7 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x02on\x18\x03 \x01(\bR\x02on\"`\n" +
 	"\bHostWifi\x12\x12\n" +
 	"\x04ssid\x18\x01 \x01(\fR\x04ssid\x12@\n" +
-	"\arefusal\x18\x02 \x01(\x0e2&.osixia.atoll.agent.v1.HostWifiRefusalR\arefusal\"\xf8:\n" +
+	"\arefusal\x18\x02 \x01(\x0e2&.osixia.atoll.agent.v1.HostWifiRefusalR\arefusal\"\x9e;\n" +
 	"\bResponse\x12)\n" +
 	"\x10protocol_version\x18\x01 \x01(\rR\x0fprotocolVersion\x12.\n" +
 	"\x04vpns\x18\x02 \x03(\v2\x1a.osixia.atoll.agent.v1.VpnR\x04vpns\x12\x14\n" +
@@ -13246,7 +13256,8 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x12networkless_islets\x18\x82\x01 \x03(\tR\x11networklessIslets\x12U\n" +
 	"\x12islet_usb_failures\x18\x83\x01 \x03(\v2&.osixia.atoll.agent.v1.IsletUsbFailureR\x10isletUsbFailures\x12F\n" +
 	"\fstorage_room\x18\x8c\x01 \x01(\v2\".osixia.atoll.agent.v1.StorageRoomR\vstorageRoom\x12L\n" +
-	"\x0esystem_install\x18\xab\x01 \x01(\v2$.osixia.atoll.agent.v1.SystemInstallR\rsystemInstall\x12L\n" +
+	"\x0esystem_install\x18\xab\x01 \x01(\v2$.osixia.atoll.agent.v1.SystemInstallR\rsystemInstall\x12$\n" +
+	"\rsystem_source\x18\xac\x01 \x01(\tR\fsystemSource\x12L\n" +
 	"\x0ecomputer_erase\x18\xaa\x01 \x01(\v2$.osixia.atoll.agent.v1.ComputerEraseR\rcomputerErase\x12T\n" +
 	"\x11islet_withdrawals\x18\x96\x01 \x03(\v2&.osixia.atoll.agent.v1.IsletWithdrawalR\x10isletWithdrawals\x12)\n" +
 	"\x10islets_by_policy\x18\x97\x01 \x03(\tR\x0eisletsByPolicy\x12 \n" +

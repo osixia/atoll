@@ -8,6 +8,8 @@ import (
 
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
 	"github.com/osixia/atoll/contracts/orgfile"
+	"github.com/osixia/atoll/contracts/policy"
+	"github.com/osixia/atoll/contracts/policy/authoritytest"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -24,6 +26,10 @@ func TestPlanOptions(t *testing.T) {
 		}
 	}
 	regional := &enrollmentv1.RegionalSettings{Language: "fr", TimeZone: "Europe/Zurich", Keyboard: "ch+fr"}
+	root := authoritytest.Root(t, time.Now(), nil)
+	if err := os.WriteFile(path("racine.crt"), []byte(policy.AuthorityPEM(root)), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for name, c := range map[string]struct {
 		args []string
 		plan *enrollmentv1.InstallationPlan
@@ -35,6 +41,11 @@ func TestPlanOptions(t *testing.T) {
 			&enrollmentv1.InstallationPlan{Regional: regional}, true},
 		"computer": {[]string{"-manufacturer", "Exemple", "-model", "Portable 1", "-serial-number", "A1"},
 			&enrollmentv1.InstallationPlan{Hardware: &enrollmentv1.ExpectedHardware{Manufacturer: "Exemple", Model: "Portable 1", SerialNumber: "A1"}}, true},
+		"source": {[]string{"-update-url", "https://miroir.example.org/atoll", "-update-authority", path("racine.crt")},
+			&enrollmentv1.InstallationPlan{Source: &enrollmentv1.SystemSource{Url: "https://miroir.example.org/atoll", AuthorityDer: root}}, true},
+		"source alone":     {[]string{"-update-url", "https://miroir.example.org/atoll"}, nil, false},
+		"root alone":       {[]string{"-update-authority", path("racine.crt")}, nil, false},
+		"source in clear":  {[]string{"-update-url", "http://miroir.example.org/atoll", "-update-authority", path("racine.crt")}, nil, false},
 		"language alone":   {[]string{"-language", "fr"}, nil, false},
 		"unknown language": {[]string{"-language", "xx", "-time-zone", "Europe/Zurich", "-keyboard", "fr"}, nil, false},
 		"unknown zone":     {[]string{"-language", "fr", "-time-zone", "Europe/Zurrich", "-keyboard", "fr"}, nil, false},

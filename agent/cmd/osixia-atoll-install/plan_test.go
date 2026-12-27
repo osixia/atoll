@@ -1,13 +1,19 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
 	installv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/install/v1"
+	"github.com/osixia/atoll/contracts/installmedia"
+	"github.com/osixia/atoll/contracts/policy"
+	"github.com/osixia/atoll/contracts/policy/authoritytest"
 )
 
 const testRules = `! model
@@ -132,5 +138,40 @@ func TestPlanRegional(t *testing.T) {
 	}
 	if planRegional(nil) != nil || planRegional(&enrollmentv1.InstallationPlan{StrengthenedChain: true}) != nil {
 		t.Error("settings without any asked")
+	}
+}
+
+// The source of the updates goes to osixia-atoll-agent as its plan names
+// it, reserved to root; nothing without, nor from one that does not check.
+func TestKeepUpdateSource(t *testing.T) {
+	root := authoritytest.Root(t, time.Now(), nil)
+	for name, c := range map[string]struct {
+		plan     *enrollmentv1.InstallationPlan
+		kept, ok bool
+	}{
+		"no plan": {nil, false, true},
+		"none":    {&enrollmentv1.InstallationPlan{StrengthenedChain: true}, false, true},
+		"mirror":  {&enrollmentv1.InstallationPlan{Source: &enrollmentv1.SystemSource{Url: "https://miroir.example.org/atoll", AuthorityDer: root}}, true, true},
+		"clear":   {&enrollmentv1.InstallationPlan{Source: &enrollmentv1.SystemSource{Url: "http://miroir.example.org/atoll", AuthorityDer: root}}, false, false},
+	} {
+		data := t.TempDir()
+		if err := keepUpdateSource(data, c.plan); (err == nil) != c.ok {
+			t.Errorf("%s: %v", name, err)
+		}
+		path := filepath.Join(data, installmedia.UpdateSourceFile)
+		raw, err := os.ReadFile(path)
+		if (err == nil) != c.kept {
+			t.Errorf("%s: file: %v", name, err)
+		}
+		if !c.kept {
+			continue
+		}
+		var got policy.UpdateSource
+		if err := json.Unmarshal(raw, &got); err != nil || got.URL != c.plan.Source.Url || got.Validate() != nil {
+			t.Errorf("%s: %+v, %v", name, got, err)
+		}
+		if st, err := os.Stat(path); err != nil || st.Mode().Perm() != 0o600 {
+			t.Errorf("%s: %v, %v", name, st, err)
+		}
 	}
 }

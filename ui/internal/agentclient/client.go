@@ -315,6 +315,8 @@ type Client struct {
 	room StorageRoom
 	// restart is the delay to restart in for an update of the system ready.
 	restart SystemRestart
+	// source is the server of the organisation its updates come from.
+	source string
 	// isletWithdrawals and isletsByPolicy are the islets the policy has
 	// erased and those it brought (withdrawals.go).
 	isletWithdrawals []IsletWithdrawal
@@ -536,7 +538,7 @@ func (c *Client) publish(sentTo uint64, response *agentv1.Response, err error) (
 	c.networkless, c.usbFailures = isletFailures(response.NetworklessIslets, response.IsletUsbFailures)
 	c.room = storageRoom(response.StorageRoom)
 	c.erase = computerErase(response.ComputerErase)
-	c.restart = systemRestart(response.SystemInstall)
+	c.restart, c.source = systemRestart(response.SystemInstall), response.SystemSource
 	c.holdings = c.holdings[:0:0]
 	for _, h := range response.Holdings {
 		c.holdings = append(c.holdings, proto.Clone(h).(*agentv1.Holding))
@@ -655,6 +657,7 @@ type observed struct {
 	usbFailures        []IsletUSBFailure
 	room               StorageRoom
 	restart            SystemRestart
+	source             string
 	installation       agentv1.Installation
 	files, clipboard   *agentv1.FileSending
 	sends              []*agentv1.FileSendState
@@ -679,7 +682,7 @@ func (c *Client) observe() observed {
 		progress:      c.progress,
 		instance:      c.instance, revision: c.revision, state: c.state, tunnels: c.tunnels,
 		usb: c.usbVM, bluetooth: c.bluetoothVM, network: c.networkVM,
-		access: c.deviceAccess, rules: c.deviceRules, holdings: c.holdings, health: c.health, answering: c.answering, silent: c.silent, networkless: c.networkless, usbFailures: c.usbFailures, room: c.room, restart: c.restart, installation: c.installation,
+		access: c.deviceAccess, rules: c.deviceRules, holdings: c.holdings, health: c.health, answering: c.answering, silent: c.silent, networkless: c.networkless, usbFailures: c.usbFailures, room: c.room, restart: c.restart, source: c.source, installation: c.installation,
 		files: c.fileSending, clipboard: c.clipboardSending, sends: c.fileSends,
 		lock: c.stationLock, lockInstance: c.lockInstance, battery: c.battery, input: c.input,
 		withdrawals: c.isletWithdrawals, byPolicy: c.isletsByPolicy, journalKey: c.journalKeyWaiting,
@@ -697,7 +700,7 @@ func (o *observed) changes(next *observed, policyChanged bool) (notify, devices 
 	notify = devices || o.journalKey != next.journalKey || o.mdmLink != next.mdmLink || o.managed != next.managed || o.assistance != next.assistance || o.lockInstance != next.lockInstance || !proto.Equal(o.lock, next.lock) || !proto.Equal(o.battery, next.battery) || !proto.Equal(o.input, next.input) ||
 		!proto.Equal(o.network, next.network) || !reflect.DeepEqual(o.state, next.state) || !reflect.DeepEqual(o.tunnels, next.tunnels) || !slices.Equal(o.health, next.health) || !slices.Equal(o.byPolicy, next.byPolicy) ||
 		!slices.Equal(o.answering, next.answering) || !slices.Equal(o.silent, next.silent) ||
-		!slices.Equal(o.networkless, next.networkless) || !slices.Equal(o.usbFailures, next.usbFailures) || !o.room.equal(next.room) || o.restart != next.restart ||
+		!slices.Equal(o.networkless, next.networkless) || !slices.Equal(o.usbFailures, next.usbFailures) || !o.room.equal(next.room) || o.restart != next.restart || o.source != next.source ||
 		!proto.Equal(o.files, next.files) || !proto.Equal(o.clipboard, next.clipboard) ||
 		!slices.EqualFunc(o.sends, next.sends, func(a, b *agentv1.FileSendState) bool { return proto.Equal(a, b) })
 	return notify, devices

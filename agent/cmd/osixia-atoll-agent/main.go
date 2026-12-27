@@ -1074,6 +1074,9 @@ func main() {
 	call := withClipboardSends(withFileSends(withDiagnostics(withNetwork(certified(withDeviceAccess(withOrganizationFile(withUSB(networks, vms.USB, computerKeyFiles, func(id string) bool { _, ok := trusted.Index(id); return ok }, service.OrgRequest, managed, person, station), vms.USB, computerKeyFiles, keptOrganizationDir(filepath.Dir(*state)), policies, organizationTransfers.Load, people.New, servedGiven), vms.USB, deviceAccess)), vms.Network, vms.rules, personalFiles), vms.USB, vms.Tunnel, vms.Firewall, vms.Network, func() bool { return wanted(holders.USB) }, func() bool { return wanted(holders.Network) }, managed.libvirtRefused), fileSending), clipboardSending)
 	battery := newBatteryGuard(func() policy.BatteryRules { return policies.Computer().Battery() }, stateChanges.bump)
 	updates := systemOperations{changed: stateChanges.bump}
+	if iso {
+		updates.planned = plannedSource(filepath.Join(filepath.Dir(*state), filepath.Base(installmedia.UpdateSourceFile)))
+	}
 	battery.onLow = updates.stopTransfer
 	battery.energy = newEnergy(applied, stateChanges.bump)
 	go battery.energy.run(ctx)
@@ -1730,7 +1733,7 @@ func main() {
 		deviceAccess.recheck(nil)
 		battery.energy.policyChanged()
 		recheckGuards(battery, startScreen.Load())
-		updates.sourceChanged(policies.ShownComputer().SystemSource())
+		updates.sourceChanged(updates.chosen(policies.ShownComputer()))
 		portal.limitOpening()
 		portal.networkChanged()
 		if modules != nil {
@@ -2070,7 +2073,7 @@ func main() {
 		}
 	}()
 	if iso {
-		call = updates.withProgress(call, spaceOpen)
+		call = updates.withProgress(call, spaceOpen, policies.ShownComputer)
 	}
 	inner := binding.serve(withVaultLock(withGuestUpdates(call, &guestUpdates{directory: guestUpdatesDirectory, files: fileSending, staged: map[string]*preparedGuestUpdate{}, owned: func(id string) bool { return trusted.Owned(id, person()) }}), locked, admitted.Required))
 	// Only the session on the screen, of the account served: on our ISO,

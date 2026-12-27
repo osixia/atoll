@@ -444,6 +444,9 @@ func install(ctx context.Context, w *window, cmdline string) error {
 		}
 	}
 	if org != nil {
+		if err := keepUpdateSource(data, org.Plan); err != nil {
+			return written(err)
+		}
 		if err := keepOrganization(ctx, data, org, export, w.exportProgress); err != nil {
 			return written(err)
 		}

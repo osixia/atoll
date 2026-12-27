@@ -60,8 +60,18 @@ func (s UpdateSource) Host() string {
 	return u.Host
 }
 
-// SystemSource is the source the organisation chose, empty for the one of
-// the installed system: only for the configuration in force, with its Locked
+// PlannedUpdateSource is the source an installation plan names, checked, the
+// root in DER.
+func PlannedUpdateSource(url string, authority []byte) (UpdateSource, error) {
+	s := UpdateSource{URL: url, Authority: AuthorityPEM(authority)}
+	if err := s.Validate(); err != nil {
+		return UpdateSource{}, err
+	}
+	return s, nil
+}
+
+// SystemSource is the source the MDM chose, empty for the one of the
+// installation plan, else of the installed system: only for the configuration in force, with its Locked
 // (ResolveComputer), a value the MDM did not lock counting for nothing.
 func (p Computer) SystemSource() UpdateSource {
 	if p.UpdateSource == nil || p.Locked[updateSource] != LockAll {

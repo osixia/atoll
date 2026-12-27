@@ -130,7 +130,7 @@ func TestTrialBootMinutesShownOnlyOnISO(t *testing.T) {
 // The delay to restart, on our ISO alone, and what the bar says of it.
 func TestRestartDelay(t *testing.T) {
 	install := &agentv1.SystemInstall{UntilUnix: 1_800_000_000}
-	w := &searchWatch{response: &agentv1.Response{Instance: 1, Revision: 1, Installation: agentv1.Installation_INSTALLATION_ISO, SystemInstall: install}}
+	w := &searchWatch{response: &agentv1.Response{Instance: 1, Revision: 1, Installation: agentv1.Installation_INSTALLATION_ISO, SystemInstall: install, SystemSource: "miroir.example.org"}}
 	a := &App{Agent: &agentclient.Client{IPC: w}, Preferences: preferences.Load("")}
 	if len(a.updateRules().InstallDaysChoices) != 0 || a.updateNotice() != "" {
 		t.Fatal("a delay without ISO")
@@ -143,7 +143,7 @@ func TestRestartDelay(t *testing.T) {
 		if err := a.Agent.Wait(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		if s := a.systemUpdateShown(); s.Until != 1_800_000_000_000 || s.Blocked != step.blocked || a.updateNotice() != step.notice {
+		if s := a.systemUpdateShown(); s.Until != 1_800_000_000_000 || s.Source != "miroir.example.org" || s.Blocked != step.blocked || a.updateNotice() != step.notice {
 			t.Fatalf("%+v: %+v, %q", step, s, a.updateNotice())
 		}
 	}

@@ -1918,6 +1918,9 @@ message Response {
   // The update of the system ready, while the configuration of the computer
   // gives a delay to restart; absent, nothing asks for a restart.
   SystemInstall system_install = 171;
+  // On our ISO, the name of the server of the organisation the updates of
+  // the system come from (ARCHITECTURE.md 13.3); empty, that of the system.
+  string system_source = 172;
   // On our ISO, how this computer would be erased (ACTION_ERASE_COMPUTER).
   ComputerErase computer_erase = 170;
   reserved 160;

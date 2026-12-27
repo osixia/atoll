@@ -30,6 +30,11 @@ const (
 // the catalogues staged from the ISO and USB keys for the first start.
 const OrganizationDataDir = "agent/organization"
 
+// UpdateSourceFile is where the installation leaves, in data, the source of
+// the updates of the system its plan names (policy.UpdateSource): without a
+// plan that names one, there is none.
+const UpdateSourceFile = "agent/update-source.json"
+
 // The catalogues kept with the organization file are those of the computer,
 // as a catalogue key always plugged in (ARCHITECTURE.md 6.0): the interface
 // reads their files through osixia-atoll-agent as it reads a key's

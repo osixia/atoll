@@ -8,6 +8,7 @@ import (
 
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
 	"github.com/osixia/atoll/contracts/installmedia"
+	"github.com/osixia/atoll/contracts/policy"
 )
 
 // planFlags are the options of the installation plan (ARCHITECTURE.md 6.0,
@@ -16,6 +17,7 @@ type planFlags struct {
 	chain                         bool
 	language, zone, keyboard      string
 	manufacturer, model, serialNo string
+	updateURL, updateAuthority    string
 }
 
 func (p *planFlags) register(fs *flag.FlagSet) {
@@ -26,6 +28,8 @@ func (p *planFlags) register(fs *flag.FlagSet) {
 	fs.StringVar(&p.manufacturer, "manufacturer", "", "fabricant attendu, texte exact de /sys/class/dmi/id/sys_vendor")
 	fs.StringVar(&p.model, "model", "", "modèle attendu, texte exact de /sys/class/dmi/id/product_name")
 	fs.StringVar(&p.serialNo, "serial-number", "", "numéro de série du seul ordinateur attendu, texte exact de /sys/class/dmi/id/product_serial")
+	fs.StringVar(&p.updateURL, "update-url", "", "adresse HTTPS du serveur de l’organisation d’où viennent les mises à jour du système (https://miroir.example.org/atoll)")
+	fs.StringVar(&p.updateAuthority, "update-authority", "", "certificat racine, PEM ou DER, qui certifie ce serveur")
 }
 
 // plan is the plan asked, nil when no option asks for one. orgfile.Sign
@@ -50,7 +54,20 @@ func (p *planFlags) plan() (*enrollmentv1.InstallationPlan, error) {
 	case p.manufacturer != "" || p.model != "" || p.serialNo != "":
 		return nil, errors.New("Un ordinateur attendu demande -manufacturer et -model.")
 	}
-	if !plan.StrengthenedChain && plan.Regional == nil && plan.Hardware == nil {
+	switch {
+	case p.updateURL != "" && p.updateAuthority != "":
+		der, err := readCertificate(p.updateAuthority)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := policy.PlannedUpdateSource(p.updateURL, der); err != nil {
+			return nil, err
+		}
+		plan.Source = &enrollmentv1.SystemSource{Url: p.updateURL, AuthorityDer: der}
+	case p.updateURL != "" || p.updateAuthority != "":
+		return nil, errors.New("Un serveur de mises à jour demande -update-url et -update-authority.")
+	}
+	if !plan.StrengthenedChain && plan.Regional == nil && plan.Hardware == nil && plan.Source == nil {
 		return nil, nil
 	}
 	return plan, nil

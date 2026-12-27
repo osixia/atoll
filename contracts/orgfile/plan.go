@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	enrollmentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/enrollment/v1"
+	"github.com/osixia/atoll/contracts/policy"
 	"github.com/osixia/atoll/contracts/regional"
 	"google.golang.org/protobuf/proto"
 )
@@ -35,6 +36,11 @@ func validPlan(p *enrollmentv1.InstallationPlan) bool {
 	if h := p.Hardware; h != nil {
 		if h.Manufacturer == "" || h.Model == "" ||
 			!hardwareText(h.Manufacturer) || !hardwareText(h.Model) || !hardwareText(h.SerialNumber) {
+			return false
+		}
+	}
+	if s := p.Source; s != nil {
+		if _, err := policy.PlannedUpdateSource(s.Url, s.AuthorityDer); err != nil {
 			return false
 		}
 	}

@@ -66,10 +66,9 @@ func (a *App) systemUpdateShown() *SystemUpdate {
 		out.Version = plan.SystemPrepared
 	}
 	if a.Agent != nil {
-		out.SystemRestart = a.Agent.SystemRestart()
+		out.SystemRestart, out.Source = a.Agent.SystemRestart(), a.Agent.SystemSource()
 	}
 	out.PrepareAllowed = a.policy().SystemKeyAllowed()
-	out.Source = a.computer().SystemSource().Host()
 	return &out
 }
 

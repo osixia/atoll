@@ -438,6 +438,11 @@ avant d’écrire sur le disque ; chaque partie est facultative :
 - `-language fr -time-zone Europe/Paris -keyboard fr`, les trois ensemble ;
 - `-manufacturer` et `-model`, avec `-serial-number` pour un seul ordinateur :
   les textes exacts de `sys_vendor`, `product_name` et `product_serial` dans
-  `/sys/class/dmi/id`.
+  `/sys/class/dmi/id` ;
+- `-update-url https://miroir.example.org/atoll -update-authority racine.crt`,
+  les deux ensemble : l’ordinateur installé prend les mises à jour du système
+  sur ce serveur, une copie de leur publication, que certifie cette racine.
+  Sans MDM, l’adresse ne change plus sans réinstaller : prévoir une racine
+  valable longtemps, les mises à jour par une clé restant possibles.
 
 Un installateur plus ancien refuse un fichier dont il ne connaît pas le plan.

@@ -75,6 +75,20 @@ message InstallationPlan {
   RegionalSettings regional = 2;
   // The installation stops on any other computer; absent, none is expected.
   ExpectedHardware hardware = 3;
+  // Where the installed system downloads its updates; absent, where the
+  // system installed says.
+  SystemSource source = 4;
+}
+
+// SystemSource is a copy of the publication of the system on a server of
+// the organization (ARCHITECTURE.md 13.3, « La source, sur un poste géré »):
+// where alone, what proves an update staying in the installed system. The
+// configuration of the computer that the MDM gives may name another one.
+message SystemSource {
+  // Its HTTPS directory, by name, without a port.
+  string url = 1;
+  // The root that alone certifies this server, a certificate in DER.
+  bytes authority_der = 2;
 }
 
 // The three together, each checked by the installer against its system.

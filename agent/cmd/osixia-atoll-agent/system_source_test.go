@@ -235,7 +235,7 @@ func TestSystemKeyRefusedBeforeNetwork(t *testing.T) {
 
 func TestSystemProgress(t *testing.T) {
 	notices := 0
-	s := systemOperations{changed: func() { notices++ }}
+	s := systemOperations{changed: func() { notices++ }, planned: policy.UpdateSource{URL: "https://miroir.example.org/atoll"}}
 	_, end, ok := s.begin(t.Context(), time.Minute, true)
 	if !ok {
 		t.Fatal("busy")
@@ -250,12 +250,12 @@ func TestSystemProgress(t *testing.T) {
 		t.Fatal(notices, s.readBytes, s.keyBytes)
 	}
 	open := true
-	snapshot := s.withProgress(func(context.Context, *agentv1.Request) *agentv1.Response { return &agentv1.Response{} }, func() bool { return open })
-	if r := snapshot(t.Context(), nil); r.SystemReadBytes != 60 || r.SystemKeyBytes != 30 {
+	snapshot := s.withProgress(func(context.Context, *agentv1.Request) *agentv1.Response { return &agentv1.Response{} }, func() bool { return open }, func() policy.Computer { return policy.Computer{} })
+	if r := snapshot(t.Context(), nil); r.SystemReadBytes != 60 || r.SystemKeyBytes != 30 || r.SystemSource != "miroir.example.org" {
 		t.Fatal(r)
 	}
 	open = false
-	if r := snapshot(t.Context(), nil); r.SystemReadBytes != 0 || r.SystemKeyBytes != 0 {
+	if r := snapshot(t.Context(), nil); r.SystemReadBytes != 0 || r.SystemKeyBytes != 0 || r.SystemSource != "" {
 		t.Fatal("closed space")
 	}
 	end()

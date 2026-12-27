@@ -18,6 +18,7 @@
 //	                      [-require-strengthened-chain]
 //	                      [-language LANGUE -time-zone FUSEAU -keyboard CLAVIER]
 //	                      [-manufacturer FABRICANT -model MODÈLE [-serial-number NUMÉRO]]
+//	                      [-update-url URL -update-authority FICHIER]
 //	                      [-previous FICHIER] -out FICHIER
 //	osixia-atoll-org iso -in ISO -file FICHIER [-catalogs DOSSIER] [-export DOSSIER] -out ISO
 package main
@@ -107,6 +108,7 @@ func usage() {
                         [-require-strengthened-chain]
                         [-language LANGUE -time-zone FUSEAU -keyboard CLAVIER]
                         [-manufacturer FABRICANT -model MODÈLE [-serial-number NUMÉRO]]
+                        [-update-url URL -update-authority FICHIER]
                         [-previous FICHIER] -out FICHIER
                                     écrit le fichier d’organisation, qui nomme ses CA (une, ou
                                     deux pour en changer), signé par la clé ; sans MDM, il désigne
@@ -127,6 +129,10 @@ func usage() {
                                     autre modèle, avec -serial-number sur tout autre ordinateur :
                                     les textes exacts de sys_vendor, product_name et product_serial
                                     dans /sys/class/dmi/id ;
+                                    avec -update-url et -update-authority, l’ordinateur installé
+                                    prend les mises à jour du système sur ce serveur de
+                                    l’organisation, une copie de leur publication, que certifie
+                                    cette racine ; le MDM peut ensuite en donner un autre ;
                                     avec -previous, le fichier qu’ont les postes, il vérifie qu’ils
                                     prendront celui-ci à sa place. Changer de CA se fait en deux
                                     fichiers, donnés aux postes l’un après l’autre : le premier,
