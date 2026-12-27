@@ -29,11 +29,14 @@ import (
 
 // RequiredIslet is an islet the policy requires that is not here yet:
 // arriving, its download or its check under way; waiting, for the network
-// or for another addition; missing, in no catalog of this computer.
+// or for another addition; blocked, by an islet here under its instance
+// name (By), which leaves only once removed; missing, in no catalog of this
+// computer.
 type RequiredIslet struct {
 	Key   string `json:"key"`
 	Name  string `json:"name"`
 	State string `json:"state"`
+	By    string `json:"by,omitempty"`
 	Done  int64  `json:"done"`
 	Total int64  `json:"total"`
 	// image is the signed image of the instance, publisher/islet, tag the
@@ -48,6 +51,7 @@ const (
 	requiredArriving = "arriving"
 	requiredWaiting  = "waiting"
 	requiredMissing  = "missing"
+	requiredBlocked  = "blocked"
 )
 
 type requiredIslets struct {
@@ -121,7 +125,7 @@ func (a *App) retryRequired() {
 func (a *App) redeclareRequired() {
 	r := &a.required
 	r.mu.Lock()
-	waiting := slices.ContainsFunc(r.list, func(i RequiredIslet) bool { return i.State != requiredMissing })
+	waiting := slices.ContainsFunc(r.list, func(i RequiredIslet) bool { return i.State == requiredWaiting || i.State == requiredArriving })
 	r.mu.Unlock()
 	if !waiting || a.Agent == nil {
 		return
@@ -147,6 +151,23 @@ func (a *App) presentKeys() map[policy.Named]bool {
 	return present
 }
 
+// instanceHolders are the islets here by their instance name, which
+// osixia-atoll-agent gives to one islet only: of another image than the
+// required one, or no longer verified, such an islet keeps it from being
+// made (ARCHITECTURE.md 12.11). leaving are those the policy withdraws.
+func (a *App) instanceHolders() (holders map[string]string, leaving map[string]bool) {
+	holders, leaving = map[string]string{}, map[string]bool{}
+	for _, rec := range a.Islets.List() {
+		if rec.Instance != "" {
+			holders[rec.Instance] = rec.ID
+		}
+	}
+	for _, w := range a.withdrawnIslets() {
+		leaving[w.ID] = true
+	}
+	return holders, leaving
+}
+
 func (a *App) installRequiredOnce(parent context.Context) {
 	// Through the door on the space of the person: refused or stopped by
 	// the lock, all again at the unlock.
@@ -163,6 +184,7 @@ func (a *App) installRequiredOnce(parent context.Context) {
 		}
 	}()
 	present := a.presentKeys()
+	holders, leaving := a.instanceHolders()
 	var missing []RequiredIslet
 	p := a.policy()
 	for _, n := range slices.Concat(p.RequiredIslets(), p.InitialIslets()) {
@@ -175,10 +197,16 @@ func (a *App) installRequiredOnce(parent context.Context) {
 		if given := rule.FirstName(); given != "" {
 			name, as.Name = given, given
 		}
-		missing = append(missing, RequiredIslet{Key: n.Key, Name: name, State: requiredWaiting, image: n.Image, tag: p.TagOf(n), initialImage: rule.InitialImage, as: as})
+		// One that leaves by itself is only waited for.
+		by, state := holders[n.Key], requiredWaiting
+		if by != "" && !leaving[by] {
+			state = requiredBlocked
+		}
+		missing = append(missing, RequiredIslet{Key: n.Key, Name: name, State: state, By: by, image: n.Image, tag: p.TagOf(n), initialImage: rule.InitialImage, as: as})
 	}
 	a.setRequired(missing)
-	if len(missing) > 0 && a.Agent != nil {
+	free := func(i RequiredIslet) bool { return i.By == "" }
+	if slices.ContainsFunc(missing, free) && a.Agent != nil {
 		call, cancel := context.WithTimeout(ctx, 10*time.Second)
 		err := a.Agent.RequiredIsletsStarted(call)
 		cancel()
@@ -187,6 +215,10 @@ func (a *App) installRequiredOnce(parent context.Context) {
 		}
 	}
 	for i := range missing {
+		// Its place taken, nothing is downloaded for it.
+		if !free(missing[i]) {
+			continue
+		}
 		missing[i] = a.installOne(agentclient.ForUpdate(ctx), missing[i])
 		a.setRequired(missing)
 	}

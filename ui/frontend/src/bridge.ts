@@ -417,7 +417,9 @@ export interface WithdrawnIslet { id: string; name: string; organization: boolea
 export interface RequiredIslet {
   key: string;
   name: string;
-  state: 'arriving' | 'waiting' | 'missing';
+  state: 'arriving' | 'waiting' | 'blocked' | 'missing';
+  // The islet here that takes its place, by identifier.
+  by?: string;
   done: number;
   total: number;
 }

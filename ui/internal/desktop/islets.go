@@ -579,6 +579,8 @@ func (p *API) RemoveIslet(id string) error {
 	p.app.Environments.Refresh(context.Background())
 	p.app.emit("environments:changed", nil)
 	p.app.publishAll()
+	// One the policy requires may have waited for its place.
+	p.app.installRequired()
 	return nil
 }
 

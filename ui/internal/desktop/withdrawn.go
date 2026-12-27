@@ -58,6 +58,10 @@ func (a *App) isletsWithdrawn() {
 	go func() {
 		a.forgetWithdrawn()
 		a.emit("environments:changed", nil)
+		// One that starts to leave no longer waits for the person.
+		if slices.ContainsFunc(a.requiredIslets(), func(r RequiredIslet) bool { return r.State == requiredBlocked }) {
+			a.installRequired()
+		}
 	}()
 }
 
@@ -87,6 +91,8 @@ func (a *App) forgetWithdrawn() {
 	environments.SetImported(a.Islets.List())
 	a.Environments.Refresh(context.Background())
 	a.publishAll()
+	// One the policy requires may have waited for its place.
+	a.installRequired()
 }
 
 func (a *App) forgetErased(w agentclient.IsletWithdrawal) (bool, error) {

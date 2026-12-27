@@ -79,7 +79,7 @@ export function HomePage({state, busy, run, navigate}: {state: State; busy: bool
   return <div className={cn('grid content-start gap-6', hidden && 'hidden')}>
     <RestartNotice state={state} busy={busy} run={run}/>
     <WithdrawnIslets state={state} busy={busy} run={run}/>
-    <RequiredIslets state={state}/>
+    <RequiredIslets state={state} navigate={navigate}/>
     {saving && <span role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner className="size-3.5"/>Enregistrement…</span>}
     <HomeArrangement state={state} groups={groups} ids={ids} busy={arranging}
       reorderGroups={next => saveOrder({archipelagos: next, environments: ids})} reorderEnvironments={reorderEnvironments}
