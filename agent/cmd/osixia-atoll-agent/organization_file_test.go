@@ -836,3 +836,52 @@ func TestAfterOrganizationFileAccount(t *testing.T) {
 		t.Fatal(unbound, cleaned)
 	}
 }
+
+// A file without an organization, that does not apply, leaves the one before
+// in place, its trusted keys and catalogs with it; applied, it takes it back.
+func TestKeptOrganizationStaysWhenExportFails(t *testing.T) {
+	key := orgcatest.New()
+	agent := t.TempDir()
+	dir := keptOrganizationDir(agent)
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	transfer := keptTransfer(t, agent)
+	now := time.Now()
+	if _, err := transfer.store.ImportOrganization(policy.Organization{Name: "Orga"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, appliedName), []byte("before\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	manifest, _, err := policybundle.SealArchive(policybundle.Archive{Purpose: "restore", Computer: &policy.Computer{Export: &policy.Setting[bool]{Value: false, Imposed: true}}}, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeKeptExport(t, dir, "", 0, "")
+	if err := os.WriteFile(filepath.Join(dir, installmedia.OrganizationExportDir, policybundle.FileName), manifest, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	print := sha256.Sum256(manifest)
+	keptFile(t, dir, &enrollmentv1.Organization{ExportManifest: print[:]}, key, now.Add(-time.Hour))
+	// Its configuration of the computer cannot be written.
+	blocked := filepath.Join(agent, "policy", "computer.json")
+	if err := os.MkdirAll(filepath.Join(blocked, "x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if applied, err := applyKeptOrganization(t.Context(), dir, transfer, true, now); applied || err == nil {
+		t.Fatal(applied, err)
+	}
+	if name := transfer.store.Organization().Name; name != "Orga" {
+		t.Fatalf("organization lost: %q", name)
+	}
+	if err := os.RemoveAll(blocked); err != nil {
+		t.Fatal(err)
+	}
+	if applied, err := applyKeptOrganization(t.Context(), dir, transfer, true, now); !applied || err != nil {
+		t.Fatal(applied, err)
+	}
+	if name := transfer.store.Organization().Name; name != "" || transfer.store.Computer().Export == nil {
+		t.Fatal(name, transfer.store.Computer())
+	}
+}

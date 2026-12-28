@@ -120,27 +120,34 @@ func applyKeptOrganization(ctx context.Context, dir string, t *policyTransfer, n
 	}
 	// A file applied before: its configurations taken back, as an import
 	// undone, for this one's to take their place; that of the organization
-	// replaced at once when the export gives one (applyFileArchive).
+	// replaced at once when the export gives one (applyFileArchive), else
+	// taken back last: its files go with it, and nothing could bring it back.
 	former := t.store.Computer()
-	if appliedBefore {
-		if export == nil || !export.read.Organization {
+	apply := func() error {
+		if appliedBefore {
+			if _, err := t.store.ImportComputer(policy.Computer{}); err != nil {
+				return fmt.Errorf("configuration of the computer: %w", err)
+			}
+		}
+		if export != nil {
+			if err := t.applyKeptExport(ctx, export); err != nil {
+				return err
+			}
+		}
+		if appliedBefore && (export == nil || !export.read.Organization) {
 			if _, err := t.store.ImportOrganization(policy.Organization{}); err != nil {
-				return false, fmt.Errorf("configuration of the organization: %w", err)
+				return fmt.Errorf("configuration of the organization: %w", err)
 			}
 		}
-		if _, err := t.store.ImportComputer(policy.Computer{}); err != nil {
-			return false, fmt.Errorf("configuration of the computer: %w", err)
-		}
+		return nil
 	}
-	if export != nil {
-		if err := t.applyKeptExport(ctx, export); err != nil {
-			// The computer keeps what it had.
-			if appliedBefore {
-				_, back := t.store.ImportComputer(former)
-				err = errors.Join(err, back)
-			}
-			return false, err
+	if err := apply(); err != nil {
+		// The computer keeps what it had.
+		if appliedBefore {
+			_, back := t.store.ImportComputer(former)
+			err = errors.Join(err, back)
 		}
+		return false, err
 	}
 	// Its initial administrator code, if any, on a computer without one;
 	// none forgets that of a file before, not used yet.
