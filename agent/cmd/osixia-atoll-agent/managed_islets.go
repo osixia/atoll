@@ -2120,22 +2120,19 @@ func (m *managedIslets) forgetRenewal(id string) error {
 // holdStopped keeps the islet id off, checked in libvirt rather than told by
 // the interface, until release is called: a renewal authorized meanwhile
 // comes before any later start, which withdraws it. An islet without a VM
-// has nothing to hold. The islets waiting for its lock may hold it: it is
-// tried for a time, never waited for.
+// has nothing to hold. Its lock is tried once, never waited for: the caller
+// holds that of the islets, which every other islet needs, and what holds
+// this one may wait for it. Busy, the islet is told unavailable.
 func (m *managedIslets) holdStopped(id string) (release func(), err error) {
 	d := m.registered(id)
 	if d == nil {
 		return func() {}, nil
 	}
+	if !d.op.TryLock() {
+		return nil, errIsletUnavailable
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), agentipc.RequestTime)
 	defer cancel()
-	for !d.op.TryLock() {
-		select {
-		case <-ctx.Done():
-			return nil, errIsletUnavailable
-		case <-time.After(20 * time.Millisecond):
-		}
-	}
 	virsh, err := managedDomain(ctx, id, d.uuid)
 	if err == nil {
 		var state agentv1.PilotIsletState

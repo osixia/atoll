@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/osixia/atoll/agent/internal/envlist"
 	"github.com/osixia/atoll/agent/internal/isletupdate"
@@ -170,6 +171,11 @@ func TestRenewalAuthorizedOnlyOff(t *testing.T) {
 	}
 	if d.op.TryLock() {
 		t.Fatal("a start may come before the authorization")
+	}
+	// Busy: refused at once, the other islets waiting behind.
+	began := time.Now()
+	if _, err := m.holdStopped(e.ID); !errors.Is(err, errIsletUnavailable) || time.Since(began) > 5*time.Second {
+		t.Fatal(err, time.Since(began))
 	}
 	release()
 	if release, err := (*managedIslets)(nil).holdStopped(e.ID); err != nil {
