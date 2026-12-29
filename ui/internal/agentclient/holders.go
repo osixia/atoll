@@ -63,7 +63,7 @@ func unprotected(h *agentv1.Holding) ([]string, string) {
 }
 
 var knownKinds = []string{devices.KindStorage, devices.KindSmartcard, devices.KindPrinter, devices.KindKeyboard, devices.KindMouse, devices.KindNetwork,
-	devices.KindAudio, devices.KindCamera, devices.KindPhone, devices.KindComputer, devices.KindAdapter, devices.KindDock, devices.KindOther, devices.KindUnknown}
+	devices.KindAudio, devices.KindCamera, devices.KindPhone, devices.KindComputer, devices.KindAdapter, devices.KindDock, devices.KindUPS, devices.KindOther, devices.KindUnknown}
 
 var functions = map[agentv1.HeldFunction]string{
 	agentv1.HeldFunction_HELD_FUNCTION_NETWORK:   "network",

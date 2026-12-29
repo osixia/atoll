@@ -94,7 +94,8 @@ func scanUSB(root string) ([]item, error) {
 			continue
 		}
 		vendor, product := textFile(dir, "idVendor"), textFile(dir, "idProduct")
-		shown := devices.ShownKind(kind, hasFIDO(dir, e.Name()))
+		kind = devices.WithUPS(kind, hasHID(dir, e.Name(), devices.IsUPS))
+		shown := devices.ShownKind(kind, hasHID(dir, e.Name(), devices.IsFIDO))
 		name, announced := usbNames(shown, textFile(dir, "product"))
 		mark := agentipc.HostUSBMark(root, e.Name())
 		items = append(items, item{ID: "usb-" + agentipc.USBRef(e.Name(), mark), Identity: strings.Join([]string{"usb", vendor, product, textFile(dir, "serial")}, ":"),
@@ -104,13 +105,14 @@ func scanUSB(root string) ([]item, error) {
 	return items, nil
 }
 
-// hasFIDO tells whether the kernel reads the FIDO function of a security key
-// in the USB device id of the directory dir.
-func hasFIDO(dir, id string) bool {
+// hasHID tells whether the kernel reads in the USB device id of the
+// directory dir a HID function whose report descriptor is one: that of a
+// security key, of a UPS.
+func hasHID(dir, id string, is func([]byte) bool) bool {
 	descriptors, _ := filepath.Glob(filepath.Join(dir, id+":*", "*:*:*.*", "report_descriptor"))
 	return slices.ContainsFunc(descriptors, func(path string) bool {
 		raw, err := os.ReadFile(path)
-		return err == nil && devices.IsFIDO(raw)
+		return err == nil && is(raw)
 	})
 }
 

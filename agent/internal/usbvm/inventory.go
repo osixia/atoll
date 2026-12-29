@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"unicode"
 
 	usbvmv1 "github.com/osixia/atoll/agent/internal/usbvmproto/v1"
@@ -17,6 +18,7 @@ const (
 	maxInterfaces = kinds.MaxUSBFunctions
 	maxText       = 255
 	maxMemoryKiB  = 64 << 20
+	maxUPSMinutes = 24 * 60
 )
 
 // Read reads the messages of the VM from r: a hello first, then device lists
@@ -45,6 +47,9 @@ func Read(r io.Reader, hello func(*usbvmv1.Hello), devices func(*usbvmv1.Devices
 				return fmt.Errorf("devices: %w", err)
 			}
 			// Its memory left, within the largest VM it could be.
+			if err := checkUPS(body.Devices); err != nil {
+				return fmt.Errorf("devices: %w", err)
+			}
 			if body.Devices.AvailableKib > maxMemoryKiB {
 				return errors.New("devices: memory out of range")
 			}
@@ -54,6 +59,24 @@ func Read(r io.Reader, hello func(*usbvmv1.Hello), devices func(*usbvmv1.Devices
 		}
 		first = false
 	}
+}
+
+// checkUPS bounds what the UPS of an inventory tells.
+func checkUPS(d *usbvmv1.Devices) error {
+	u := d.Ups
+	if u == nil {
+		return nil
+	}
+	if !slices.ContainsFunc(d.Devices, func(d *usbvmv1.Device) bool { return d.Ups && d.BusId == u.BusId }) {
+		return errors.New("UPS of no device")
+	}
+	if _, known := usbvmv1.UpsSupply_name[int32(u.Supply)]; !known || u.GetPercentage() > 100 || u.Minutes > maxUPSMinutes {
+		return errors.New("UPS out of range")
+	}
+	if onBattery := u.Supply == usbvmv1.UpsSupply_UPS_SUPPLY_BATTERY; u.Critical && !onBattery || u.Charging && u.Supply != usbvmv1.UpsSupply_UPS_SUPPLY_MAINS {
+		return errors.New("UPS inconsistent")
+	}
+	return nil
 }
 
 func check(devices []*usbvmv1.Device) error {

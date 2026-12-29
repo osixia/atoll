@@ -14,6 +14,7 @@ import (
 	"github.com/osixia/atoll/agent/internal/policystore"
 	"github.com/osixia/atoll/agent/internal/publicname"
 	"github.com/osixia/atoll/agent/internal/retained"
+	usbvmv1 "github.com/osixia/atoll/agent/internal/usbvmproto/v1"
 	"github.com/osixia/atoll/contracts/isletfile"
 	"log"
 	"net"
@@ -1079,6 +1080,8 @@ func main() {
 	}
 	battery.onLow = updates.stopTransfer
 	battery.energy = newEnergy(applied, stateChanges.bump)
+	followUPS := battery.UpdateUPS
+	usbUPS.Store(&followUPS)
 	go battery.energy.run(ctx)
 	call = updates.wrap(ctx, call, iso, spaceOpen, vms.USB, func() []string { return policies.Organization().RevokedKeys }, battery.isLow, policies.ShownComputer, applied)
 	call = withHostNetwork(call, vms.Network, hostNetwork)
@@ -2325,6 +2328,11 @@ func newUSBVM(dir, devices, controllers string, uid int) (*usbvm.Manager, error)
 		Listed: func() {
 			if listed := usbListed.Load(); listed != nil {
 				(*listed)()
+			}
+		},
+		UPS: func(ups *usbvmv1.Ups) {
+			if told := usbUPS.Load(); told != nil {
+				(*told)(ups)
 			}
 		},
 		Back: func() {

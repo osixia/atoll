@@ -99,3 +99,31 @@ func TestListedTold(t *testing.T) {
 		}
 	}
 }
+
+func TestReadUPS(t *testing.T) {
+	ups := &usbvmv1.Device{BusId: "1-3", Ups: true, Interfaces: []*usbvmv1.Interface{{Class: 3}}}
+	percent := func(p uint32) *uint32 { return &p }
+	const mains, battery = usbvmv1.UpsSupply_UPS_SUPPLY_MAINS, usbvmv1.UpsSupply_UPS_SUPPLY_BATTERY
+	for name, c := range map[string]struct {
+		ups  *usbvmv1.Ups
+		want bool
+	}{
+		"on mains":          {&usbvmv1.Ups{BusId: "1-3", Supply: mains, Percentage: percent(100), Charging: true}, true},
+		"on battery":        {&usbvmv1.Ups{BusId: "1-3", Supply: battery, Percentage: percent(0), Minutes: 3, Critical: true}, true},
+		"unknown":           {&usbvmv1.Ups{BusId: "1-3"}, true},
+		"of a storage":      {&usbvmv1.Ups{BusId: "1-2", Supply: mains}, false},
+		"of no device":      {&usbvmv1.Ups{BusId: "1-9", Supply: mains}, false},
+		"over 100 %":        {&usbvmv1.Ups{BusId: "1-3", Supply: mains, Percentage: percent(101)}, false},
+		"too long":          {&usbvmv1.Ups{BusId: "1-3", Supply: battery, Minutes: 24*60 + 1}, false},
+		"supply unlisted":   {&usbvmv1.Ups{BusId: "1-3", Supply: 7}, false},
+		"critical on mains": {&usbvmv1.Ups{BusId: "1-3", Supply: mains, Critical: true}, false},
+	} {
+		m := list(key(), ups)
+		m.GetDevices().Ups = c.ups
+		accepted := false
+		_ = Read(frames(t, hello("7.0.0"), m), func(*usbvmv1.Hello) {}, func(*usbvmv1.Devices) { accepted = true }, nil)
+		if accepted != c.want {
+			t.Errorf("%s: accepted %v", name, accepted)
+		}
+	}
+}

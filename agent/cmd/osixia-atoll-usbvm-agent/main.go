@@ -62,7 +62,9 @@ func main() {
 type latest struct {
 	mu      sync.Mutex
 	devices *usbvmv1.Devices
-	err     error
+	// ups is what the UPS plugged in last told (upsReader).
+	ups *usbvmv1.Ups
+	err error
 	// changed tells serve of each reading, without waiting.
 	changed chan struct{}
 }
@@ -80,10 +82,27 @@ func (l *latest) set(devices *usbvmv1.Devices, err error) {
 	}
 }
 
+func (l *latest) setUPS(ups *usbvmv1.Ups) {
+	l.mu.Lock()
+	same := proto.Equal(l.ups, ups)
+	l.ups = ups
+	l.mu.Unlock()
+	if same {
+		return
+	}
+	select {
+	case l.changed <- struct{}{}:
+	default:
+	}
+}
+
 func (l *latest) get() (*usbvmv1.Devices, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.devices, l.err
+	if l.devices == nil {
+		return nil, l.err
+	}
+	return &usbvmv1.Devices{Devices: l.devices.Devices, Ups: l.ups}, l.err
 }
 
 // scan reads the inventory at each event of the kernel and every
@@ -97,6 +116,7 @@ func scan(l *latest) {
 	}
 	var found []*usbvmv1.Device
 	var last time.Time
+	ups := &upsReader{report: l.setUPS}
 	timer := time.NewTimer(0)
 	for {
 		full := false
@@ -127,6 +147,9 @@ func scan(l *latest) {
 		}
 		withJacks(current)
 		l.set(&usbvmv1.Devices{Devices: current}, err)
+		if full && err == nil {
+			ups.follow(found)
+		}
 		wait := rescanPeriod - time.Since(last)
 		if events == nil {
 			wait = scanPeriod
@@ -183,7 +206,7 @@ func serve(hello *usbvmv1.VmMessage, l *latest) error {
 		} else if sent != nil && proto.Equal(current, sent) && !due {
 			continue
 		}
-		message := &usbvmv1.Devices{Devices: current.Devices, AvailableKib: availableKiB()}
+		message := &usbvmv1.Devices{Devices: current.Devices, Ups: current.Ups, AvailableKib: availableKiB()}
 		if err := frame.Write(port, &usbvmv1.VmMessage{Body: &usbvmv1.VmMessage_Devices{Devices: message}}, usbvm.MaxFrame); err != nil {
 			return err
 		}

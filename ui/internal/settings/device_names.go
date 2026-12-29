@@ -13,7 +13,7 @@ import (
 var typeNames = map[string]string{
 	KindStorage: "Stockage USB", KindSmartcard: "Lecteur de carte à puce", KindPrinter: "Imprimante",
 	KindKeyboard: "Clavier", KindMouse: "Souris", KindNetwork: "Carte réseau",
-	KindAudio: "Prise audio USB", KindCamera: "Caméra", KindAdapter: "Adaptateur Bluetooth", KindDock: "Station d’accueil",
+	KindAudio: "Prise audio USB", KindCamera: "Caméra", KindAdapter: "Adaptateur Bluetooth", KindDock: "Station d’accueil", KindUPS: "Onduleur",
 	KindSecurityKey: "Clé de sécurité",
 }
 

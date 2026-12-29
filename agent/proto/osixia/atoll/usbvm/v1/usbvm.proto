@@ -33,6 +33,31 @@ message Devices {
   // The memory the VM has left, MemAvailable in kibibytes, to size it
   // (ARCHITECTURE.md 11.6, « Nature »); osixia-atoll-agent only notes it.
   uint64 available_kib = 2;
+  // The UPS the VM reads, the first when several are plugged in; absent
+  // without one (ARCHITECTURE.md 10.3).
+  Ups ups = 3;
+}
+
+// Ups is what a UPS tells of itself, read by the VM in its HID reports: it
+// is only read, never sent an order.
+message Ups {
+  // Its device, one of the inventory whose ups is set.
+  string bus_id = 1;
+  UpsSupply supply = 2;
+  // Its charge, absent when unknown: never taken for an empty one.
+  optional uint32 percentage = 3;
+  // The time left on battery it estimates, 0 when unknown.
+  uint32 minutes = 4;
+  bool charging = 5;
+  // On battery, it says it is about to give out.
+  bool critical = 6;
+}
+
+enum UpsSupply {
+  // Not known, as when the UPS no longer answers: never the mains back.
+  UPS_SUPPLY_UNSPECIFIED = 0;
+  UPS_SUPPLY_MAINS = 1;
+  UPS_SUPPLY_BATTERY = 2;
 }
 
 // Device is what a USB device declares about itself: it can lie.
@@ -59,6 +84,9 @@ message Device {
   // Its address on the USB of the VM, new each time a device is plugged in:
   // its bus, then its device number (usbdev.Number).
   uint32 number = 13;
+  // Whether one of its HID functions is the one of a UPS (usage pages Power
+  // Device and Battery System): it serves the computer, never an islet.
+  bool ups = 14;
 }
 
 // Interface is a function of a device, as its descriptors declare it.

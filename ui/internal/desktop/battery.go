@@ -12,6 +12,7 @@ import (
 	"github.com/osixia/atoll/contracts/policy"
 	"github.com/osixia/atoll/ui/internal/agentclient"
 	"github.com/osixia/atoll/ui/internal/bar"
+	"github.com/osixia/atoll/ui/internal/power"
 	"github.com/osixia/atoll/ui/internal/station"
 )
 
@@ -28,6 +29,13 @@ func (a *App) followBattery() {
 	g := a.Agent.Battery()
 	if a.Power != nil && g.Warning > 0 {
 		a.Power.SetThresholds(g.Warning, g.Shutdown)
+	}
+	if a.Power != nil {
+		var ups *power.UPS
+		if u := g.UPS; u != nil {
+			ups = &power.UPS{OnMains: u.OnMains, OnBattery: u.OnBattery, Charging: u.Charging, Percentage: u.Percentage, Minutes: u.Minutes}
+		}
+		a.Power.SetUPS(ups)
 	}
 	a.mu.Lock()
 	previous := a.batteryGuard

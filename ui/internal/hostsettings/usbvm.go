@@ -41,6 +41,8 @@ type VMDevice struct {
 	Streaming bool
 	// SecurityKey: it has the FIDO function of a security key.
 	SecurityKey bool
+	// UPS: it has the function of a UPS (devices.WithUPS).
+	UPS bool
 }
 
 // USBInterface is a function of a USB device, as its descriptors declare it.
@@ -73,6 +75,7 @@ func withVM(usb []item, vm USBVM) []item {
 		if hub {
 			continue
 		}
+		kind = devices.WithUPS(kind, d.UPS)
 		// Lent to the computer, a dock serves it, its network included.
 		if d.Lend != "" {
 			kind = settings.KindDock

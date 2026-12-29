@@ -4,7 +4,7 @@ import type { Bus, DeviceRef, Peripheral, ShownKind } from '@/bridge';
 // ui/internal/settings/device_names.go, whose test compares them.
 const usb: Record<ShownKind, string> = {
   storage: 'Stockage USB', smartcard: 'Lecteur de carte à puce', printer: 'Imprimante', keyboard: 'Clavier', mouse: 'Souris',
-  network: 'Carte réseau', audio: 'Prise audio USB', camera: 'Caméra', adapter: 'Adaptateur Bluetooth', dock: 'Station d’accueil',
+  network: 'Carte réseau', audio: 'Prise audio USB', camera: 'Caméra', adapter: 'Adaptateur Bluetooth', dock: 'Station d’accueil', ups: 'Onduleur',
   'security-key': 'Clé de sécurité', phone: 'Périphérique USB', computer: 'Périphérique USB', other: 'Périphérique USB', unknown: 'Périphérique USB',
 };
 const bluetooth: Record<ShownKind, string> = {

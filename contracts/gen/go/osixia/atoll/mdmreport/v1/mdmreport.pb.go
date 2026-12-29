@@ -1793,6 +1793,7 @@ const (
 	DeviceKind_DEVICE_KIND_OTHER       DeviceKind = 13
 	// Nothing it declares shows what it does.
 	DeviceKind_DEVICE_KIND_UNKNOWN DeviceKind = 14
+	DeviceKind_DEVICE_KIND_UPS     DeviceKind = 15
 )
 
 // Enum value maps for DeviceKind.
@@ -1813,6 +1814,7 @@ var (
 		12: "DEVICE_KIND_DOCK",
 		13: "DEVICE_KIND_OTHER",
 		14: "DEVICE_KIND_UNKNOWN",
+		15: "DEVICE_KIND_UPS",
 	}
 	DeviceKind_value = map[string]int32{
 		"DEVICE_KIND_UNSPECIFIED": 0,
@@ -1830,6 +1832,7 @@ var (
 		"DEVICE_KIND_DOCK":        12,
 		"DEVICE_KIND_OTHER":       13,
 		"DEVICE_KIND_UNKNOWN":     14,
+		"DEVICE_KIND_UPS":         15,
 	}
 )
 
@@ -5249,7 +5252,7 @@ const file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDesc = "" +
 	"\tDeviceBus\x12\x1a\n" +
 	"\x16DEVICE_BUS_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eDEVICE_BUS_USB\x10\x01\x12\x18\n" +
-	"\x14DEVICE_BUS_BLUETOOTH\x10\x02*\xff\x02\n" +
+	"\x14DEVICE_BUS_BLUETOOTH\x10\x02*\x94\x03\n" +
 	"\n" +
 	"DeviceKind\x12\x1b\n" +
 	"\x17DEVICE_KIND_UNSPECIFIED\x10\x00\x12\x17\n" +
@@ -5267,7 +5270,8 @@ const file_osixia_atoll_mdmreport_v1_mdmreport_proto_rawDesc = "" +
 	"\x13DEVICE_KIND_ADAPTER\x10\v\x12\x14\n" +
 	"\x10DEVICE_KIND_DOCK\x10\f\x12\x15\n" +
 	"\x11DEVICE_KIND_OTHER\x10\r\x12\x17\n" +
-	"\x13DEVICE_KIND_UNKNOWN\x10\x0e*M\n" +
+	"\x13DEVICE_KIND_UNKNOWN\x10\x0e\x12\x13\n" +
+	"\x0fDEVICE_KIND_UPS\x10\x0f*M\n" +
 	"\bDecision\x12\x18\n" +
 	"\x14DECISION_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rDECISION_USED\x10\x01\x12\x14\n" +

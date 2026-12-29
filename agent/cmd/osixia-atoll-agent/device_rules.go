@@ -257,7 +257,7 @@ func usbKind(d *agentv1.UsbDevice) string {
 		interfaces[i] = devices.Interface{Class: int(it.Class), Subclass: int(it.Subclass), Protocol: int(it.Protocol)}
 	}
 	kind, _ := devices.VMUSBKind(int(d.DeviceClass), interfaces, d.Input != agentv1.InputState_INPUT_STATE_UNSPECIFIED, d.NetworkAdapter || d.WifiAdapter)
-	return kind
+	return devices.WithUPS(kind, d.Ups)
 }
 
 // refusal tells why the device d may not go to the islet environment: what

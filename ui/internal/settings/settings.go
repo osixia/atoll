@@ -341,6 +341,8 @@ const (
 	// KindDock is a device lent to the computer, such as the chip of a
 	// DisplayLink dock (Lend).
 	KindDock = devices.KindDock
+	// KindUPS is a UPS, which the computer reads.
+	KindUPS = devices.KindUPS
 	// KindOther is an identified device of no listed kind, such as a
 	// security key; KindUnknown one whose function cannot be established,
 	// such as a vendor-specific device that may hide a network function.

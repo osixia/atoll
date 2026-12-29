@@ -46,6 +46,42 @@ type Service struct {
 	// (SetThresholds), zero while none is known.
 	warning, shutdown int
 	state             State
+	ups               *UPS
+}
+
+// SetUPS gives the UPS the USB VM reads, nil without one.
+func (s *Service) SetUPS(ups *UPS) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ups = ups
+}
+
+// withUPS adds ups to a state of UPower: the reserve of a computer without
+// one, beside the battery of a laptop.
+func withUPS(st State, ups *UPS, warning, shutdown int) State {
+	if ups == nil || st.UPS != nil || st.Source != SourceMains && st.Source != SourceBattery {
+		return st
+	}
+	d := device{Type: typeUPS, IsPresent: true, Percentage: float64(ups.Percentage), TimeToEmpty: int64(ups.Minutes) * 60}
+	switch {
+	case ups.OnBattery:
+		d.State = stateDischarging
+	case ups.OnMains && ups.Charging:
+		d.State = stateCharging
+	case ups.OnMains && ups.Percentage == 100:
+		d.State = stateFullyCharged
+	case ups.OnMains:
+		d.State = statePendingCharge
+	default:
+		d.Percentage = -1
+	}
+	if st.Source == SourceBattery {
+		// Its time left is its own: no threshold applies to it.
+		st.UPS = battery(d, true, warning, 0)
+		return st
+	}
+	st.Source, st.Battery = SourceUPS, battery(d, true, warning, shutdown)
+	return st
 }
 
 // SetThresholds gives the warning and the emergency shutdown of the
@@ -65,7 +101,7 @@ func New() *Service {
 func (s *Service) Current() State {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return clone(s.state)
+	return withUPS(clone(s.state), s.ups, s.warning, s.shutdown)
 }
 
 func clone(st State) State {
@@ -232,6 +268,10 @@ func (s *Service) read(conn *dbus.Conn) (State, error) {
 	s.mu.Unlock()
 	st := State{Threshold: shutdown}
 	st.Source, st.Battery = supply(display, devices, warning, shutdown)
+	if ups, ok := plugged(devices); ok && st.Source == SourceBattery {
+		// Its time left is its own: no threshold applies to it.
+		st.UPS = battery(ups, true, warning, 0)
+	}
 	if !complete && st.Battery != nil {
 		st.Battery.Health = nil
 	}
@@ -239,13 +279,59 @@ func (s *Service) read(conn *dbus.Conn) (State, error) {
 	return st, nil
 }
 
-// supply chooses the power source: a UPS when one is present, otherwise the
-// combined laptop battery that UPower shows as its display device, otherwise
-// mains without any reserve.
-func supply(display device, devices []device, warning, threshold int) (string, *Battery) {
+// plugged is the UPS among devices, false without one.
+func plugged(devices []device) (device, bool) {
 	for _, d := range devices {
 		if d.Type == typeUPS && d.IsPresent {
-			return SourceUPS, battery(d, true, warning, threshold)
+			return d, true
+		}
+	}
+	return device{}, false
+}
+
+// ownBattery is the battery of the computer among devices, false without
+// one: beside a UPS, the display device of UPower may be the UPS. Several
+// count as one, by the energy each can hold, without a time left.
+func ownBattery(devices []device) (device, bool) {
+	var own []device
+	for _, d := range devices {
+		if d.Type == typeBattery && d.PowerSupply && d.IsPresent {
+			own = append(own, d)
+		}
+	}
+	if len(own) == 0 {
+		return device{}, false
+	}
+	if len(own) == 1 {
+		return own[0], true
+	}
+	all := device{Type: typeBattery, PowerSupply: true, IsPresent: true, State: own[0].State, WarningLevel: own[0].WarningLevel}
+	var charge, full float64
+	for _, d := range own {
+		// One that discharges powers the computer, whatever the others do;
+		// one that charges tells the mains.
+		if d.State == stateDischarging || d.State == stateCharging && all.State != stateDischarging {
+			all.State = d.State
+		}
+		all.WarningLevel = min(all.WarningLevel, d.WarningLevel)
+		charge += d.Percentage * d.EnergyFull
+		full += d.EnergyFull
+	}
+	all.Percentage = math.NaN()
+	if full > 0 && !math.IsInf(full, 0) {
+		all.Percentage = charge / full
+	}
+	return all, true
+}
+
+// supply chooses the power source, as osixia-atoll-agent does
+// (ARCHITECTURE.md 10.3): the battery of a laptop, the combined one UPower
+// shows as its display device or, beside a UPS, its own; otherwise a UPS;
+// otherwise mains without any reserve.
+func supply(display device, devices []device, warning, threshold int) (string, *Battery) {
+	if ups, ok := plugged(devices); ok {
+		if display, ok = ownBattery(devices); !ok {
+			return SourceUPS, battery(ups, true, warning, threshold)
 		}
 	}
 	if display.Type == typeBattery && display.IsPresent {

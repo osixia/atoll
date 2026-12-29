@@ -77,3 +77,25 @@ func TestHostFIDO(t *testing.T) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
 }
+
+func TestUPS(t *testing.T) {
+	sys := t.TempDir()
+	dir := filepath.Join(sys, "bus", "usb", "devices")
+	write(t, filepath.Join(dir, "1-6", "idVendor"), "1234")
+	write(t, filepath.Join(dir, "1-6:1.0", "bInterfaceClass"), "03")
+	if HIDRead(dir, "1-6") {
+		t.Fatal("read before its driver")
+	}
+	hid := filepath.Join(dir, "1-6:1.0", "0003:1234:0001.0001")
+	write(t, filepath.Join(hid, "report_descriptor"), string([]byte{0x05, 0x84, 0x09, 0x04, 0xa1, 0x01, 0xc0}))
+	if err := os.MkdirAll(filepath.Join(hid, "hidraw", "hidraw0"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if !HIDRead(dir, "1-6") || !slices.Equal(UPSHidraw(dir, "1-6"), []string{"hidraw0"}) || len(FIDOHidraw(dir, "1-6")) != 0 {
+		t.Fatal("not a UPS")
+	}
+	devices, err := Scan(sys)
+	if err != nil || len(devices) != 1 || !devices[0].Ups || devices[0].SecurityKey {
+		t.Fatalf("%v %v", devices, err)
+	}
+}

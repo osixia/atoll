@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	usbvmv1 "github.com/osixia/atoll/agent/internal/usbvmproto/v1"
 	"github.com/osixia/atoll/contracts/agentipc"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 )
@@ -210,6 +211,8 @@ var (
 	hostUSBEvent atomic.Pointer[func()]
 	usbReturned  atomic.Pointer[func()]
 	usbListed    atomic.Pointer[func()]
+	// usbUPS is what the USB VM tells its UPS to (batteryGuard.UpdateUPS).
+	usbUPS atomic.Pointer[func(*usbvmv1.Ups)]
 )
 
 // usbIdentity is the mark of the device key names now, empty without it.

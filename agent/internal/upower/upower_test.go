@@ -40,3 +40,27 @@ func TestSupplyWithoutPercentage(t *testing.T) {
 		}
 	}
 }
+
+func TestLaptopBatteryBeforeUPS(t *testing.T) {
+	ups := device{Type: typeUPS, IsPresent: true, Percentage: 3, State: stateDischarging}
+	own := func(percent, full float64, state uint32) device {
+		return device{Type: typeBattery, PowerSupply: true, IsPresent: true, Percentage: percent, EnergyFull: full, State: state}
+	}
+	for name, c := range map[string]struct {
+		display device
+		devices []device
+		want    Reading
+	}{
+		"laptop on a UPS":      {ups, []device{ups, own(87, 20, stateDischarging)}, Reading{Laptop: true, Measured: true, OnBattery: true, Percentage: 87}},
+		"battery not measured": {ups, []device{ups, own(0, 20, 0)}, Reading{Laptop: true}},
+		"two batteries":        {ups, []device{ups, own(100, 30, statePendingCharge), own(20, 10, stateDischarging)}, Reading{Laptop: true, Measured: true, OnBattery: true, Percentage: 80}},
+		"two, energy unknown":  {ups, []device{ups, own(100, 0, stateCharging), own(20, 0, stateCharging)}, Reading{Laptop: true, OnMains: true}},
+		"desktop on a UPS":     {ups, []device{ups, {Type: typeBattery, IsPresent: true, Percentage: 50}}, Reading{Measured: true, OnBattery: true, Percentage: 3}},
+		"laptop alone":         {own(40, 20, stateCharging), []device{own(40, 20, stateCharging)}, Reading{Laptop: true, Measured: true, OnMains: true, Percentage: 40}},
+		"mains alone":          {device{}, nil, Reading{}},
+	} {
+		if got := choose(c.display, c.devices); got != c.want {
+			t.Errorf("%s: %+v, want %+v", name, got, c.want)
+		}
+	}
+}

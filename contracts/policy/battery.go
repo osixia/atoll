@@ -19,8 +19,8 @@ var BatteryShutdownChoices = []int{3, 5, 7, 10}
 
 // The thresholds without a configuration.
 const (
-	DefaultBatteryWarning  = 15
-	DefaultBatteryShutdown = 5
+	DefaultBatteryWarning  = 20
+	DefaultBatteryShutdown = 10
 )
 
 // BatteryRules are the thresholds in force, the defaults for those the
@@ -39,6 +39,13 @@ func (p Computer) Battery() BatteryRules {
 	}
 	if p.BatteryShutdown != nil {
 		rules.Shutdown = p.BatteryShutdown.Value
+	} else if rules.Shutdown >= rules.Warning {
+		// The default stays under a warning set as low: the choice below.
+		for _, choice := range BatteryShutdownChoices {
+			if choice < rules.Warning {
+				rules.Shutdown = choice
+			}
+		}
 	}
 	return rules
 }

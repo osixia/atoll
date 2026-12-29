@@ -30,6 +30,56 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type UpsSupply int32
+
+const (
+	// Not known, as when the UPS no longer answers: never the mains back.
+	UpsSupply_UPS_SUPPLY_UNSPECIFIED UpsSupply = 0
+	UpsSupply_UPS_SUPPLY_MAINS       UpsSupply = 1
+	UpsSupply_UPS_SUPPLY_BATTERY     UpsSupply = 2
+)
+
+// Enum value maps for UpsSupply.
+var (
+	UpsSupply_name = map[int32]string{
+		0: "UPS_SUPPLY_UNSPECIFIED",
+		1: "UPS_SUPPLY_MAINS",
+		2: "UPS_SUPPLY_BATTERY",
+	}
+	UpsSupply_value = map[string]int32{
+		"UPS_SUPPLY_UNSPECIFIED": 0,
+		"UPS_SUPPLY_MAINS":       1,
+		"UPS_SUPPLY_BATTERY":     2,
+	}
+)
+
+func (x UpsSupply) Enum() *UpsSupply {
+	p := new(UpsSupply)
+	*p = x
+	return p
+}
+
+func (x UpsSupply) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (UpsSupply) Descriptor() protoreflect.EnumDescriptor {
+	return file_osixia_atoll_usbvm_v1_usbvm_proto_enumTypes[0].Descriptor()
+}
+
+func (UpsSupply) Type() protoreflect.EnumType {
+	return &file_osixia_atoll_usbvm_v1_usbvm_proto_enumTypes[0]
+}
+
+func (x UpsSupply) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use UpsSupply.Descriptor instead.
+func (UpsSupply) EnumDescriptor() ([]byte, []int) {
+	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{0}
+}
+
 // InputKind is what an input device of the VM says it is.
 type InputKind int32
 
@@ -67,11 +117,11 @@ func (x InputKind) String() string {
 }
 
 func (InputKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_osixia_atoll_usbvm_v1_usbvm_proto_enumTypes[0].Descriptor()
+	return file_osixia_atoll_usbvm_v1_usbvm_proto_enumTypes[1].Descriptor()
 }
 
 func (InputKind) Type() protoreflect.EnumType {
-	return &file_osixia_atoll_usbvm_v1_usbvm_proto_enumTypes[0]
+	return &file_osixia_atoll_usbvm_v1_usbvm_proto_enumTypes[1]
 }
 
 func (x InputKind) Number() protoreflect.EnumNumber {
@@ -80,7 +130,7 @@ func (x InputKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use InputKind.Descriptor instead.
 func (InputKind) EnumDescriptor() ([]byte, []int) {
-	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{0}
+	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{1}
 }
 
 // VmMessage is sent by the agent of the USB VM to osixia-atoll-agent.
@@ -219,7 +269,10 @@ type Devices struct {
 	Devices []*Device              `protobuf:"bytes,1,rep,name=devices,proto3" json:"devices,omitempty"`
 	// The memory the VM has left, MemAvailable in kibibytes, to size it
 	// (ARCHITECTURE.md 11.6, « Nature »); osixia-atoll-agent only notes it.
-	AvailableKib  uint64 `protobuf:"varint,2,opt,name=available_kib,json=availableKib,proto3" json:"available_kib,omitempty"`
+	AvailableKib uint64 `protobuf:"varint,2,opt,name=available_kib,json=availableKib,proto3" json:"available_kib,omitempty"`
+	// The UPS the VM reads, the first when several are plugged in; absent
+	// without one (ARCHITECTURE.md 10.3).
+	Ups           *Ups `protobuf:"bytes,3,opt,name=ups,proto3" json:"ups,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -268,6 +321,103 @@ func (x *Devices) GetAvailableKib() uint64 {
 	return 0
 }
 
+func (x *Devices) GetUps() *Ups {
+	if x != nil {
+		return x.Ups
+	}
+	return nil
+}
+
+// Ups is what a UPS tells of itself, read by the VM in its HID reports: it
+// is only read, never sent an order.
+type Ups struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Its device, one of the inventory whose ups is set.
+	BusId  string    `protobuf:"bytes,1,opt,name=bus_id,json=busId,proto3" json:"bus_id,omitempty"`
+	Supply UpsSupply `protobuf:"varint,2,opt,name=supply,proto3,enum=osixia.atoll.usbvm.v1.UpsSupply" json:"supply,omitempty"`
+	// Its charge, absent when unknown: never taken for an empty one.
+	Percentage *uint32 `protobuf:"varint,3,opt,name=percentage,proto3,oneof" json:"percentage,omitempty"`
+	// The time left on battery it estimates, 0 when unknown.
+	Minutes  uint32 `protobuf:"varint,4,opt,name=minutes,proto3" json:"minutes,omitempty"`
+	Charging bool   `protobuf:"varint,5,opt,name=charging,proto3" json:"charging,omitempty"`
+	// On battery, it says it is about to give out.
+	Critical      bool `protobuf:"varint,6,opt,name=critical,proto3" json:"critical,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Ups) Reset() {
+	*x = Ups{}
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Ups) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Ups) ProtoMessage() {}
+
+func (x *Ups) ProtoReflect() protoreflect.Message {
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Ups.ProtoReflect.Descriptor instead.
+func (*Ups) Descriptor() ([]byte, []int) {
+	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *Ups) GetBusId() string {
+	if x != nil {
+		return x.BusId
+	}
+	return ""
+}
+
+func (x *Ups) GetSupply() UpsSupply {
+	if x != nil {
+		return x.Supply
+	}
+	return UpsSupply_UPS_SUPPLY_UNSPECIFIED
+}
+
+func (x *Ups) GetPercentage() uint32 {
+	if x != nil && x.Percentage != nil {
+		return *x.Percentage
+	}
+	return 0
+}
+
+func (x *Ups) GetMinutes() uint32 {
+	if x != nil {
+		return x.Minutes
+	}
+	return 0
+}
+
+func (x *Ups) GetCharging() bool {
+	if x != nil {
+		return x.Charging
+	}
+	return false
+}
+
+func (x *Ups) GetCritical() bool {
+	if x != nil {
+		return x.Critical
+	}
+	return false
+}
+
 // Device is what a USB device declares about itself: it can lie.
 type Device struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -292,14 +442,17 @@ type Device struct {
 	SecurityKey bool `protobuf:"varint,12,opt,name=security_key,json=securityKey,proto3" json:"security_key,omitempty"`
 	// Its address on the USB of the VM, new each time a device is plugged in:
 	// its bus, then its device number (usbdev.Number).
-	Number        uint32 `protobuf:"varint,13,opt,name=number,proto3" json:"number,omitempty"`
+	Number uint32 `protobuf:"varint,13,opt,name=number,proto3" json:"number,omitempty"`
+	// Whether one of its HID functions is the one of a UPS (usage pages Power
+	// Device and Battery System): it serves the computer, never an islet.
+	Ups           bool `protobuf:"varint,14,opt,name=ups,proto3" json:"ups,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Device) Reset() {
 	*x = Device{}
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[3]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -311,7 +464,7 @@ func (x *Device) String() string {
 func (*Device) ProtoMessage() {}
 
 func (x *Device) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[3]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -324,7 +477,7 @@ func (x *Device) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Device.ProtoReflect.Descriptor instead.
 func (*Device) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{3}
+	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *Device) GetBusId() string {
@@ -418,6 +571,13 @@ func (x *Device) GetNumber() uint32 {
 	return 0
 }
 
+func (x *Device) GetUps() bool {
+	if x != nil {
+		return x.Ups
+	}
+	return false
+}
+
 // Interface is a function of a device, as its descriptors declare it.
 type Interface struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -430,7 +590,7 @@ type Interface struct {
 
 func (x *Interface) Reset() {
 	*x = Interface{}
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[4]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -442,7 +602,7 @@ func (x *Interface) String() string {
 func (*Interface) ProtoMessage() {}
 
 func (x *Interface) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[4]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -455,7 +615,7 @@ func (x *Interface) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Interface.ProtoReflect.Descriptor instead.
 func (*Interface) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{4}
+	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *Interface) GetClass() uint32 {
@@ -507,7 +667,7 @@ type HostRequest struct {
 
 func (x *HostRequest) Reset() {
 	*x = HostRequest{}
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[5]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -519,7 +679,7 @@ func (x *HostRequest) String() string {
 func (*HostRequest) ProtoMessage() {}
 
 func (x *HostRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[5]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -532,7 +692,7 @@ func (x *HostRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostRequest.ProtoReflect.Descriptor instead.
 func (*HostRequest) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{5}
+	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *HostRequest) GetBody() isHostRequest_Body {
@@ -733,7 +893,7 @@ type Redirect struct {
 
 func (x *Redirect) Reset() {
 	*x = Redirect{}
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[6]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -745,7 +905,7 @@ func (x *Redirect) String() string {
 func (*Redirect) ProtoMessage() {}
 
 func (x *Redirect) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[6]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -758,7 +918,7 @@ func (x *Redirect) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Redirect.ProtoReflect.Descriptor instead.
 func (*Redirect) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{6}
+	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *Redirect) GetBusId() string {
@@ -781,7 +941,7 @@ type ListFiles struct {
 
 func (x *ListFiles) Reset() {
 	*x = ListFiles{}
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[7]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -793,7 +953,7 @@ func (x *ListFiles) String() string {
 func (*ListFiles) ProtoMessage() {}
 
 func (x *ListFiles) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[7]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -806,7 +966,7 @@ func (x *ListFiles) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFiles.ProtoReflect.Descriptor instead.
 func (*ListFiles) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{7}
+	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ListFiles) GetExtensions() []string {
@@ -839,7 +999,7 @@ type FileList struct {
 
 func (x *FileList) Reset() {
 	*x = FileList{}
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[8]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -851,7 +1011,7 @@ func (x *FileList) String() string {
 func (*FileList) ProtoMessage() {}
 
 func (x *FileList) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[8]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -864,7 +1024,7 @@ func (x *FileList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileList.ProtoReflect.Descriptor instead.
 func (*FileList) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{8}
+	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *FileList) GetFiles() []*File {
@@ -902,7 +1062,7 @@ type File struct {
 
 func (x *File) Reset() {
 	*x = File{}
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[9]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -914,7 +1074,7 @@ func (x *File) String() string {
 func (*File) ProtoMessage() {}
 
 func (x *File) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[9]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -927,7 +1087,7 @@ func (x *File) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use File.ProtoReflect.Descriptor instead.
 func (*File) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{9}
+	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *File) GetBusId() string {
@@ -971,7 +1131,7 @@ type ReadFile struct {
 
 func (x *ReadFile) Reset() {
 	*x = ReadFile{}
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[10]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -983,7 +1143,7 @@ func (x *ReadFile) String() string {
 func (*ReadFile) ProtoMessage() {}
 
 func (x *ReadFile) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[10]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -996,7 +1156,7 @@ func (x *ReadFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadFile.ProtoReflect.Descriptor instead.
 func (*ReadFile) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{10}
+	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ReadFile) GetBusId() string {
@@ -1053,7 +1213,7 @@ type FileContent struct {
 
 func (x *FileContent) Reset() {
 	*x = FileContent{}
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[11]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1065,7 +1225,7 @@ func (x *FileContent) String() string {
 func (*FileContent) ProtoMessage() {}
 
 func (x *FileContent) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[11]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1078,7 +1238,7 @@ func (x *FileContent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileContent.ProtoReflect.Descriptor instead.
 func (*FileContent) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{11}
+	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *FileContent) GetData() []byte {
@@ -1125,7 +1285,7 @@ type WriteFile struct {
 
 func (x *WriteFile) Reset() {
 	*x = WriteFile{}
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[12]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1137,7 +1297,7 @@ func (x *WriteFile) String() string {
 func (*WriteFile) ProtoMessage() {}
 
 func (x *WriteFile) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[12]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1150,7 +1310,7 @@ func (x *WriteFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WriteFile.ProtoReflect.Descriptor instead.
 func (*WriteFile) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{12}
+	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *WriteFile) GetBusId() string {
@@ -1237,7 +1397,7 @@ type FileWritten struct {
 
 func (x *FileWritten) Reset() {
 	*x = FileWritten{}
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[13]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1249,7 +1409,7 @@ func (x *FileWritten) String() string {
 func (*FileWritten) ProtoMessage() {}
 
 func (x *FileWritten) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[13]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1262,7 +1422,7 @@ func (x *FileWritten) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileWritten.ProtoReflect.Descriptor instead.
 func (*FileWritten) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{13}
+	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *FileWritten) GetPath() string {
@@ -1298,7 +1458,7 @@ type Input struct {
 
 func (x *Input) Reset() {
 	*x = Input{}
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[14]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1310,7 +1470,7 @@ func (x *Input) String() string {
 func (*Input) ProtoMessage() {}
 
 func (x *Input) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[14]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1323,7 +1483,7 @@ func (x *Input) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Input.ProtoReflect.Descriptor instead.
 func (*Input) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{14}
+	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{15}
 }
 
 // InputMessage is sent by the VM on an Input stream.
@@ -1341,7 +1501,7 @@ type InputMessage struct {
 
 func (x *InputMessage) Reset() {
 	*x = InputMessage{}
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[15]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1353,7 +1513,7 @@ func (x *InputMessage) String() string {
 func (*InputMessage) ProtoMessage() {}
 
 func (x *InputMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[15]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1366,7 +1526,7 @@ func (x *InputMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InputMessage.ProtoReflect.Descriptor instead.
 func (*InputMessage) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{15}
+	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *InputMessage) GetBody() isInputMessage_Body {
@@ -1440,7 +1600,7 @@ type InputDevice struct {
 
 func (x *InputDevice) Reset() {
 	*x = InputDevice{}
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[16]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1452,7 +1612,7 @@ func (x *InputDevice) String() string {
 func (*InputDevice) ProtoMessage() {}
 
 func (x *InputDevice) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[16]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1465,7 +1625,7 @@ func (x *InputDevice) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InputDevice.ProtoReflect.Descriptor instead.
 func (*InputDevice) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{16}
+	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *InputDevice) GetId() uint32 {
@@ -1509,7 +1669,7 @@ type AbsAxis struct {
 
 func (x *AbsAxis) Reset() {
 	*x = AbsAxis{}
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[17]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1521,7 +1681,7 @@ func (x *AbsAxis) String() string {
 func (*AbsAxis) ProtoMessage() {}
 
 func (x *AbsAxis) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[17]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1534,7 +1694,7 @@ func (x *AbsAxis) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AbsAxis.ProtoReflect.Descriptor instead.
 func (*AbsAxis) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{17}
+	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *AbsAxis) GetCode() uint32 {
@@ -1575,7 +1735,7 @@ type InputRemoved struct {
 
 func (x *InputRemoved) Reset() {
 	*x = InputRemoved{}
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[18]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1587,7 +1747,7 @@ func (x *InputRemoved) String() string {
 func (*InputRemoved) ProtoMessage() {}
 
 func (x *InputRemoved) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[18]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1600,7 +1760,7 @@ func (x *InputRemoved) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InputRemoved.ProtoReflect.Descriptor instead.
 func (*InputRemoved) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{18}
+	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *InputRemoved) GetId() uint32 {
@@ -1623,7 +1783,7 @@ type InputEvents struct {
 
 func (x *InputEvents) Reset() {
 	*x = InputEvents{}
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[19]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1635,7 +1795,7 @@ func (x *InputEvents) String() string {
 func (*InputEvents) ProtoMessage() {}
 
 func (x *InputEvents) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[19]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1648,7 +1808,7 @@ func (x *InputEvents) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InputEvents.ProtoReflect.Descriptor instead.
 func (*InputEvents) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{19}
+	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *InputEvents) GetId() uint32 {
@@ -1676,7 +1836,7 @@ type InputEvent struct {
 
 func (x *InputEvent) Reset() {
 	*x = InputEvent{}
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[20]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1688,7 +1848,7 @@ func (x *InputEvent) String() string {
 func (*InputEvent) ProtoMessage() {}
 
 func (x *InputEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[20]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1701,7 +1861,7 @@ func (x *InputEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InputEvent.ProtoReflect.Descriptor instead.
 func (*InputEvent) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{20}
+	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *InputEvent) GetType() uint32 {
@@ -1739,7 +1899,7 @@ type InputLeds struct {
 
 func (x *InputLeds) Reset() {
 	*x = InputLeds{}
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[21]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1751,7 +1911,7 @@ func (x *InputLeds) String() string {
 func (*InputLeds) ProtoMessage() {}
 
 func (x *InputLeds) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[21]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1764,7 +1924,7 @@ func (x *InputLeds) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InputLeds.ProtoReflect.Descriptor instead.
 func (*InputLeds) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{21}
+	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *InputLeds) GetId() uint32 {
@@ -1793,7 +1953,7 @@ type AudioPlay struct {
 
 func (x *AudioPlay) Reset() {
 	*x = AudioPlay{}
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[22]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1805,7 +1965,7 @@ func (x *AudioPlay) String() string {
 func (*AudioPlay) ProtoMessage() {}
 
 func (x *AudioPlay) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[22]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1818,7 +1978,7 @@ func (x *AudioPlay) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AudioPlay.ProtoReflect.Descriptor instead.
 func (*AudioPlay) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{22}
+	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *AudioPlay) GetBusId() string {
@@ -1840,7 +2000,7 @@ type AudioRecord struct {
 
 func (x *AudioRecord) Reset() {
 	*x = AudioRecord{}
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[23]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1852,7 +2012,7 @@ func (x *AudioRecord) String() string {
 func (*AudioRecord) ProtoMessage() {}
 
 func (x *AudioRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[23]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1865,7 +2025,7 @@ func (x *AudioRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AudioRecord.ProtoReflect.Descriptor instead.
 func (*AudioRecord) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{23}
+	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *AudioRecord) GetBusId() string {
@@ -1890,7 +2050,7 @@ type Bluetooth struct {
 
 func (x *Bluetooth) Reset() {
 	*x = Bluetooth{}
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[24]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1902,7 +2062,7 @@ func (x *Bluetooth) String() string {
 func (*Bluetooth) ProtoMessage() {}
 
 func (x *Bluetooth) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[24]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1915,7 +2075,7 @@ func (x *Bluetooth) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Bluetooth.ProtoReflect.Descriptor instead.
 func (*Bluetooth) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{24}
+	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *Bluetooth) GetBusId() string {
@@ -1936,7 +2096,7 @@ type BluetoothStarted struct {
 
 func (x *BluetoothStarted) Reset() {
 	*x = BluetoothStarted{}
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[25]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1948,7 +2108,7 @@ func (x *BluetoothStarted) String() string {
 func (*BluetoothStarted) ProtoMessage() {}
 
 func (x *BluetoothStarted) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[25]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1961,7 +2121,7 @@ func (x *BluetoothStarted) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BluetoothStarted.ProtoReflect.Descriptor instead.
 func (*BluetoothStarted) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{25}
+	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *BluetoothStarted) GetStarted() bool {
@@ -1986,7 +2146,7 @@ type Lend struct {
 
 func (x *Lend) Reset() {
 	*x = Lend{}
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[26]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1998,7 +2158,7 @@ func (x *Lend) String() string {
 func (*Lend) ProtoMessage() {}
 
 func (x *Lend) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[26]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2011,7 +2171,7 @@ func (x *Lend) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Lend.ProtoReflect.Descriptor instead.
 func (*Lend) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{26}
+	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *Lend) GetBusId() string {
@@ -2036,7 +2196,7 @@ type Lent struct {
 
 func (x *Lent) Reset() {
 	*x = Lent{}
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[27]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2048,7 +2208,7 @@ func (x *Lent) String() string {
 func (*Lent) ProtoMessage() {}
 
 func (x *Lent) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[27]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2061,7 +2221,7 @@ func (x *Lent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Lent.ProtoReflect.Descriptor instead.
 func (*Lent) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{27}
+	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *Lent) GetBusNum() uint32 {
@@ -2107,7 +2267,7 @@ type SecurityKey struct {
 
 func (x *SecurityKey) Reset() {
 	*x = SecurityKey{}
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[28]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2119,7 +2279,7 @@ func (x *SecurityKey) String() string {
 func (*SecurityKey) ProtoMessage() {}
 
 func (x *SecurityKey) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[28]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2132,7 +2292,7 @@ func (x *SecurityKey) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SecurityKey.ProtoReflect.Descriptor instead.
 func (*SecurityKey) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{28}
+	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *SecurityKey) GetBusId() string {
@@ -2153,7 +2313,7 @@ type SecurityKeyOpened struct {
 
 func (x *SecurityKeyOpened) Reset() {
 	*x = SecurityKeyOpened{}
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[29]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2165,7 +2325,7 @@ func (x *SecurityKeyOpened) String() string {
 func (*SecurityKeyOpened) ProtoMessage() {}
 
 func (x *SecurityKeyOpened) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[29]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2178,7 +2338,7 @@ func (x *SecurityKeyOpened) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SecurityKeyOpened.ProtoReflect.Descriptor instead.
 func (*SecurityKeyOpened) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{29}
+	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *SecurityKeyOpened) GetError() string {
@@ -2200,7 +2360,7 @@ type HidReport struct {
 
 func (x *HidReport) Reset() {
 	*x = HidReport{}
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[30]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2212,7 +2372,7 @@ func (x *HidReport) String() string {
 func (*HidReport) ProtoMessage() {}
 
 func (x *HidReport) ProtoReflect() protoreflect.Message {
-	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[30]
+	mi := &file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2225,7 +2385,7 @@ func (x *HidReport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HidReport.ProtoReflect.Descriptor instead.
 func (*HidReport) Descriptor() ([]byte, []int) {
-	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{30}
+	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *HidReport) GetData() []byte {
@@ -2245,10 +2405,21 @@ const file_osixia_atoll_usbvm_v1_usbvm_proto_rawDesc = "" +
 	"\adevices\x18\x02 \x01(\v2\x1e.osixia.atoll.usbvm.v1.DevicesH\x00R\adevicesB\x06\n" +
 	"\x04body\"\x1f\n" +
 	"\x05Hello\x12\x16\n" +
-	"\x06kernel\x18\x01 \x01(\tR\x06kernel\"g\n" +
+	"\x06kernel\x18\x01 \x01(\tR\x06kernel\"\x95\x01\n" +
 	"\aDevices\x127\n" +
 	"\adevices\x18\x01 \x03(\v2\x1d.osixia.atoll.usbvm.v1.DeviceR\adevices\x12#\n" +
-	"\ravailable_kib\x18\x02 \x01(\x04R\favailableKib\"\xa6\x03\n" +
+	"\ravailable_kib\x18\x02 \x01(\x04R\favailableKib\x12,\n" +
+	"\x03ups\x18\x03 \x01(\v2\x1a.osixia.atoll.usbvm.v1.UpsR\x03ups\"\xdc\x01\n" +
+	"\x03Ups\x12\x15\n" +
+	"\x06bus_id\x18\x01 \x01(\tR\x05busId\x128\n" +
+	"\x06supply\x18\x02 \x01(\x0e2 .osixia.atoll.usbvm.v1.UpsSupplyR\x06supply\x12#\n" +
+	"\n" +
+	"percentage\x18\x03 \x01(\rH\x00R\n" +
+	"percentage\x88\x01\x01\x12\x18\n" +
+	"\aminutes\x18\x04 \x01(\rR\aminutes\x12\x1a\n" +
+	"\bcharging\x18\x05 \x01(\bR\bcharging\x12\x1a\n" +
+	"\bcritical\x18\x06 \x01(\bR\bcriticalB\r\n" +
+	"\v_percentage\"\xb8\x03\n" +
 	"\x06Device\x12\x15\n" +
 	"\x06bus_id\x18\x01 \x01(\tR\x05busId\x12\x1b\n" +
 	"\tvendor_id\x18\x02 \x01(\rR\bvendorId\x12\x1d\n" +
@@ -2267,7 +2438,8 @@ const file_osixia_atoll_usbvm_v1_usbvm_proto_rawDesc = "" +
 	" \x01(\bR\bplayback\x12\x18\n" +
 	"\acapture\x18\v \x01(\bR\acapture\x12!\n" +
 	"\fsecurity_key\x18\f \x01(\bR\vsecurityKey\x12\x16\n" +
-	"\x06number\x18\r \x01(\rR\x06number\"Y\n" +
+	"\x06number\x18\r \x01(\rR\x06number\x12\x10\n" +
+	"\x03ups\x18\x0e \x01(\bR\x03ups\"Y\n" +
 	"\tInterface\x12\x14\n" +
 	"\x05class\x18\x01 \x01(\rR\x05class\x12\x1a\n" +
 	"\bsubclass\x18\x02 \x01(\rR\bsubclass\x12\x1a\n" +
@@ -2384,7 +2556,11 @@ const file_osixia_atoll_usbvm_v1_usbvm_proto_rawDesc = "" +
 	"\x11SecurityKeyOpened\x12\x14\n" +
 	"\x05error\x18\x01 \x01(\tR\x05error\"\x1f\n" +
 	"\tHidReport\x12\x12\n" +
-	"\x04data\x18\x01 \x01(\fR\x04data*l\n" +
+	"\x04data\x18\x01 \x01(\fR\x04data*U\n" +
+	"\tUpsSupply\x12\x1a\n" +
+	"\x16UPS_SUPPLY_UNSPECIFIED\x10\x00\x12\x14\n" +
+	"\x10UPS_SUPPLY_MAINS\x10\x01\x12\x16\n" +
+	"\x12UPS_SUPPLY_BATTERY\x10\x02*l\n" +
 	"\tInputKind\x12\x1a\n" +
 	"\x16INPUT_KIND_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13INPUT_KIND_KEYBOARD\x10\x01\x12\x14\n" +
@@ -2403,69 +2579,73 @@ func file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescGZIP() []byte {
 	return file_osixia_atoll_usbvm_v1_usbvm_proto_rawDescData
 }
 
-var file_osixia_atoll_usbvm_v1_usbvm_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
+var file_osixia_atoll_usbvm_v1_usbvm_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes = make([]protoimpl.MessageInfo, 32)
 var file_osixia_atoll_usbvm_v1_usbvm_proto_goTypes = []any{
-	(InputKind)(0),            // 0: osixia.atoll.usbvm.v1.InputKind
-	(*VmMessage)(nil),         // 1: osixia.atoll.usbvm.v1.VmMessage
-	(*Hello)(nil),             // 2: osixia.atoll.usbvm.v1.Hello
-	(*Devices)(nil),           // 3: osixia.atoll.usbvm.v1.Devices
-	(*Device)(nil),            // 4: osixia.atoll.usbvm.v1.Device
-	(*Interface)(nil),         // 5: osixia.atoll.usbvm.v1.Interface
-	(*HostRequest)(nil),       // 6: osixia.atoll.usbvm.v1.HostRequest
-	(*Redirect)(nil),          // 7: osixia.atoll.usbvm.v1.Redirect
-	(*ListFiles)(nil),         // 8: osixia.atoll.usbvm.v1.ListFiles
-	(*FileList)(nil),          // 9: osixia.atoll.usbvm.v1.FileList
-	(*File)(nil),              // 10: osixia.atoll.usbvm.v1.File
-	(*ReadFile)(nil),          // 11: osixia.atoll.usbvm.v1.ReadFile
-	(*FileContent)(nil),       // 12: osixia.atoll.usbvm.v1.FileContent
-	(*WriteFile)(nil),         // 13: osixia.atoll.usbvm.v1.WriteFile
-	(*FileWritten)(nil),       // 14: osixia.atoll.usbvm.v1.FileWritten
-	(*Input)(nil),             // 15: osixia.atoll.usbvm.v1.Input
-	(*InputMessage)(nil),      // 16: osixia.atoll.usbvm.v1.InputMessage
-	(*InputDevice)(nil),       // 17: osixia.atoll.usbvm.v1.InputDevice
-	(*AbsAxis)(nil),           // 18: osixia.atoll.usbvm.v1.AbsAxis
-	(*InputRemoved)(nil),      // 19: osixia.atoll.usbvm.v1.InputRemoved
-	(*InputEvents)(nil),       // 20: osixia.atoll.usbvm.v1.InputEvents
-	(*InputEvent)(nil),        // 21: osixia.atoll.usbvm.v1.InputEvent
-	(*InputLeds)(nil),         // 22: osixia.atoll.usbvm.v1.InputLeds
-	(*AudioPlay)(nil),         // 23: osixia.atoll.usbvm.v1.AudioPlay
-	(*AudioRecord)(nil),       // 24: osixia.atoll.usbvm.v1.AudioRecord
-	(*Bluetooth)(nil),         // 25: osixia.atoll.usbvm.v1.Bluetooth
-	(*BluetoothStarted)(nil),  // 26: osixia.atoll.usbvm.v1.BluetoothStarted
-	(*Lend)(nil),              // 27: osixia.atoll.usbvm.v1.Lend
-	(*Lent)(nil),              // 28: osixia.atoll.usbvm.v1.Lent
-	(*SecurityKey)(nil),       // 29: osixia.atoll.usbvm.v1.SecurityKey
-	(*SecurityKeyOpened)(nil), // 30: osixia.atoll.usbvm.v1.SecurityKeyOpened
-	(*HidReport)(nil),         // 31: osixia.atoll.usbvm.v1.HidReport
+	(UpsSupply)(0),            // 0: osixia.atoll.usbvm.v1.UpsSupply
+	(InputKind)(0),            // 1: osixia.atoll.usbvm.v1.InputKind
+	(*VmMessage)(nil),         // 2: osixia.atoll.usbvm.v1.VmMessage
+	(*Hello)(nil),             // 3: osixia.atoll.usbvm.v1.Hello
+	(*Devices)(nil),           // 4: osixia.atoll.usbvm.v1.Devices
+	(*Ups)(nil),               // 5: osixia.atoll.usbvm.v1.Ups
+	(*Device)(nil),            // 6: osixia.atoll.usbvm.v1.Device
+	(*Interface)(nil),         // 7: osixia.atoll.usbvm.v1.Interface
+	(*HostRequest)(nil),       // 8: osixia.atoll.usbvm.v1.HostRequest
+	(*Redirect)(nil),          // 9: osixia.atoll.usbvm.v1.Redirect
+	(*ListFiles)(nil),         // 10: osixia.atoll.usbvm.v1.ListFiles
+	(*FileList)(nil),          // 11: osixia.atoll.usbvm.v1.FileList
+	(*File)(nil),              // 12: osixia.atoll.usbvm.v1.File
+	(*ReadFile)(nil),          // 13: osixia.atoll.usbvm.v1.ReadFile
+	(*FileContent)(nil),       // 14: osixia.atoll.usbvm.v1.FileContent
+	(*WriteFile)(nil),         // 15: osixia.atoll.usbvm.v1.WriteFile
+	(*FileWritten)(nil),       // 16: osixia.atoll.usbvm.v1.FileWritten
+	(*Input)(nil),             // 17: osixia.atoll.usbvm.v1.Input
+	(*InputMessage)(nil),      // 18: osixia.atoll.usbvm.v1.InputMessage
+	(*InputDevice)(nil),       // 19: osixia.atoll.usbvm.v1.InputDevice
+	(*AbsAxis)(nil),           // 20: osixia.atoll.usbvm.v1.AbsAxis
+	(*InputRemoved)(nil),      // 21: osixia.atoll.usbvm.v1.InputRemoved
+	(*InputEvents)(nil),       // 22: osixia.atoll.usbvm.v1.InputEvents
+	(*InputEvent)(nil),        // 23: osixia.atoll.usbvm.v1.InputEvent
+	(*InputLeds)(nil),         // 24: osixia.atoll.usbvm.v1.InputLeds
+	(*AudioPlay)(nil),         // 25: osixia.atoll.usbvm.v1.AudioPlay
+	(*AudioRecord)(nil),       // 26: osixia.atoll.usbvm.v1.AudioRecord
+	(*Bluetooth)(nil),         // 27: osixia.atoll.usbvm.v1.Bluetooth
+	(*BluetoothStarted)(nil),  // 28: osixia.atoll.usbvm.v1.BluetoothStarted
+	(*Lend)(nil),              // 29: osixia.atoll.usbvm.v1.Lend
+	(*Lent)(nil),              // 30: osixia.atoll.usbvm.v1.Lent
+	(*SecurityKey)(nil),       // 31: osixia.atoll.usbvm.v1.SecurityKey
+	(*SecurityKeyOpened)(nil), // 32: osixia.atoll.usbvm.v1.SecurityKeyOpened
+	(*HidReport)(nil),         // 33: osixia.atoll.usbvm.v1.HidReport
 }
 var file_osixia_atoll_usbvm_v1_usbvm_proto_depIdxs = []int32{
-	2,  // 0: osixia.atoll.usbvm.v1.VmMessage.hello:type_name -> osixia.atoll.usbvm.v1.Hello
-	3,  // 1: osixia.atoll.usbvm.v1.VmMessage.devices:type_name -> osixia.atoll.usbvm.v1.Devices
-	4,  // 2: osixia.atoll.usbvm.v1.Devices.devices:type_name -> osixia.atoll.usbvm.v1.Device
-	5,  // 3: osixia.atoll.usbvm.v1.Device.interfaces:type_name -> osixia.atoll.usbvm.v1.Interface
-	7,  // 4: osixia.atoll.usbvm.v1.HostRequest.redirect:type_name -> osixia.atoll.usbvm.v1.Redirect
-	8,  // 5: osixia.atoll.usbvm.v1.HostRequest.list_files:type_name -> osixia.atoll.usbvm.v1.ListFiles
-	11, // 6: osixia.atoll.usbvm.v1.HostRequest.read_file:type_name -> osixia.atoll.usbvm.v1.ReadFile
-	15, // 7: osixia.atoll.usbvm.v1.HostRequest.input:type_name -> osixia.atoll.usbvm.v1.Input
-	23, // 8: osixia.atoll.usbvm.v1.HostRequest.play:type_name -> osixia.atoll.usbvm.v1.AudioPlay
-	24, // 9: osixia.atoll.usbvm.v1.HostRequest.record:type_name -> osixia.atoll.usbvm.v1.AudioRecord
-	25, // 10: osixia.atoll.usbvm.v1.HostRequest.bluetooth:type_name -> osixia.atoll.usbvm.v1.Bluetooth
-	27, // 11: osixia.atoll.usbvm.v1.HostRequest.lend:type_name -> osixia.atoll.usbvm.v1.Lend
-	13, // 12: osixia.atoll.usbvm.v1.HostRequest.write_file:type_name -> osixia.atoll.usbvm.v1.WriteFile
-	29, // 13: osixia.atoll.usbvm.v1.HostRequest.security_key:type_name -> osixia.atoll.usbvm.v1.SecurityKey
-	10, // 14: osixia.atoll.usbvm.v1.FileList.files:type_name -> osixia.atoll.usbvm.v1.File
-	17, // 15: osixia.atoll.usbvm.v1.InputMessage.device:type_name -> osixia.atoll.usbvm.v1.InputDevice
-	19, // 16: osixia.atoll.usbvm.v1.InputMessage.removed:type_name -> osixia.atoll.usbvm.v1.InputRemoved
-	20, // 17: osixia.atoll.usbvm.v1.InputMessage.events:type_name -> osixia.atoll.usbvm.v1.InputEvents
-	0,  // 18: osixia.atoll.usbvm.v1.InputDevice.kind:type_name -> osixia.atoll.usbvm.v1.InputKind
-	18, // 19: osixia.atoll.usbvm.v1.InputDevice.axes:type_name -> osixia.atoll.usbvm.v1.AbsAxis
-	21, // 20: osixia.atoll.usbvm.v1.InputEvents.events:type_name -> osixia.atoll.usbvm.v1.InputEvent
-	21, // [21:21] is the sub-list for method output_type
-	21, // [21:21] is the sub-list for method input_type
-	21, // [21:21] is the sub-list for extension type_name
-	21, // [21:21] is the sub-list for extension extendee
-	0,  // [0:21] is the sub-list for field type_name
+	3,  // 0: osixia.atoll.usbvm.v1.VmMessage.hello:type_name -> osixia.atoll.usbvm.v1.Hello
+	4,  // 1: osixia.atoll.usbvm.v1.VmMessage.devices:type_name -> osixia.atoll.usbvm.v1.Devices
+	6,  // 2: osixia.atoll.usbvm.v1.Devices.devices:type_name -> osixia.atoll.usbvm.v1.Device
+	5,  // 3: osixia.atoll.usbvm.v1.Devices.ups:type_name -> osixia.atoll.usbvm.v1.Ups
+	0,  // 4: osixia.atoll.usbvm.v1.Ups.supply:type_name -> osixia.atoll.usbvm.v1.UpsSupply
+	7,  // 5: osixia.atoll.usbvm.v1.Device.interfaces:type_name -> osixia.atoll.usbvm.v1.Interface
+	9,  // 6: osixia.atoll.usbvm.v1.HostRequest.redirect:type_name -> osixia.atoll.usbvm.v1.Redirect
+	10, // 7: osixia.atoll.usbvm.v1.HostRequest.list_files:type_name -> osixia.atoll.usbvm.v1.ListFiles
+	13, // 8: osixia.atoll.usbvm.v1.HostRequest.read_file:type_name -> osixia.atoll.usbvm.v1.ReadFile
+	17, // 9: osixia.atoll.usbvm.v1.HostRequest.input:type_name -> osixia.atoll.usbvm.v1.Input
+	25, // 10: osixia.atoll.usbvm.v1.HostRequest.play:type_name -> osixia.atoll.usbvm.v1.AudioPlay
+	26, // 11: osixia.atoll.usbvm.v1.HostRequest.record:type_name -> osixia.atoll.usbvm.v1.AudioRecord
+	27, // 12: osixia.atoll.usbvm.v1.HostRequest.bluetooth:type_name -> osixia.atoll.usbvm.v1.Bluetooth
+	29, // 13: osixia.atoll.usbvm.v1.HostRequest.lend:type_name -> osixia.atoll.usbvm.v1.Lend
+	15, // 14: osixia.atoll.usbvm.v1.HostRequest.write_file:type_name -> osixia.atoll.usbvm.v1.WriteFile
+	31, // 15: osixia.atoll.usbvm.v1.HostRequest.security_key:type_name -> osixia.atoll.usbvm.v1.SecurityKey
+	12, // 16: osixia.atoll.usbvm.v1.FileList.files:type_name -> osixia.atoll.usbvm.v1.File
+	19, // 17: osixia.atoll.usbvm.v1.InputMessage.device:type_name -> osixia.atoll.usbvm.v1.InputDevice
+	21, // 18: osixia.atoll.usbvm.v1.InputMessage.removed:type_name -> osixia.atoll.usbvm.v1.InputRemoved
+	22, // 19: osixia.atoll.usbvm.v1.InputMessage.events:type_name -> osixia.atoll.usbvm.v1.InputEvents
+	1,  // 20: osixia.atoll.usbvm.v1.InputDevice.kind:type_name -> osixia.atoll.usbvm.v1.InputKind
+	20, // 21: osixia.atoll.usbvm.v1.InputDevice.axes:type_name -> osixia.atoll.usbvm.v1.AbsAxis
+	23, // 22: osixia.atoll.usbvm.v1.InputEvents.events:type_name -> osixia.atoll.usbvm.v1.InputEvent
+	23, // [23:23] is the sub-list for method output_type
+	23, // [23:23] is the sub-list for method input_type
+	23, // [23:23] is the sub-list for extension type_name
+	23, // [23:23] is the sub-list for extension extendee
+	0,  // [0:23] is the sub-list for field type_name
 }
 
 func init() { file_osixia_atoll_usbvm_v1_usbvm_proto_init() }
@@ -2477,7 +2657,8 @@ func file_osixia_atoll_usbvm_v1_usbvm_proto_init() {
 		(*VmMessage_Hello)(nil),
 		(*VmMessage_Devices)(nil),
 	}
-	file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[5].OneofWrappers = []any{
+	file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[3].OneofWrappers = []any{}
+	file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[6].OneofWrappers = []any{
 		(*HostRequest_Redirect)(nil),
 		(*HostRequest_ListFiles)(nil),
 		(*HostRequest_ReadFile)(nil),
@@ -2490,7 +2671,7 @@ func file_osixia_atoll_usbvm_v1_usbvm_proto_init() {
 		(*HostRequest_SecurityKey)(nil),
 		(*HostRequest_Clock)(nil),
 	}
-	file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[15].OneofWrappers = []any{
+	file_osixia_atoll_usbvm_v1_usbvm_proto_msgTypes[16].OneofWrappers = []any{
 		(*InputMessage_Device)(nil),
 		(*InputMessage_Removed)(nil),
 		(*InputMessage_Events)(nil),
@@ -2500,8 +2681,8 @@ func file_osixia_atoll_usbvm_v1_usbvm_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_osixia_atoll_usbvm_v1_usbvm_proto_rawDesc), len(file_osixia_atoll_usbvm_v1_usbvm_proto_rawDesc)),
-			NumEnums:      1,
-			NumMessages:   31,
+			NumEnums:      2,
+			NumMessages:   32,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

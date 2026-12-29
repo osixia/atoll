@@ -20,6 +20,7 @@ func (m *Manager) auditDevice(d *usbvmv1.Device) (kind, serial string) {
 	if hub {
 		kind = devices.KindOther
 	}
+	kind = devices.WithUPS(kind, d.Ups)
 	return kind, d.Serial
 }
 

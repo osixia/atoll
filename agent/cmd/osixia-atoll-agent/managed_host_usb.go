@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/osixia/atoll/agent/internal/mdmjournal"
+	"github.com/osixia/atoll/agent/internal/usbdev"
 	"github.com/osixia/atoll/agent/internal/usbvm"
 	usbvmv1 "github.com/osixia/atoll/agent/internal/usbvmproto/v1"
 	"github.com/osixia/atoll/contracts/agentipc"
@@ -107,6 +108,7 @@ func hostUSBDevice(root string, address hostUSBAddress) (*agentv1.UsbDevice, err
 		}
 		d.NetworkAdapter = usbvm.IsNetworkAdapter(kernel)
 		d.WifiAdapter = usbvm.IsWiFiAdapter(kernel)
+		d.Ups = len(usbdev.UPSHidraw(root, entry.Name())) > 0
 		return d, nil
 	}
 	return nil, errUnplugged

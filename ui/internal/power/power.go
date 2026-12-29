@@ -30,6 +30,13 @@ type Battery struct {
 	Health *int `json:"health"`
 }
 
+// UPS is what osixia-atoll-agent says of a UPS the USB VM reads, which UPower
+// does not see (ARCHITECTURE.md 10.3). Percentage is -1 when unknown.
+type UPS struct {
+	OnMains, OnBattery, Charging bool
+	Percentage, Minutes          int
+}
+
 type Profile struct {
 	ID        string `json:"id"`
 	Available bool   `json:"available"`
@@ -40,8 +47,10 @@ type Profile struct {
 // nil. Threshold is the emergency shutdown charge of the configuration of
 // the computer, zero when none is known.
 type State struct {
-	Source        string    `json:"source"`
-	Battery       *Battery  `json:"battery"`
+	Source  string   `json:"source"`
+	Battery *Battery `json:"battery"`
+	// UPS is a UPS beside the battery of a laptop, which alone decides.
+	UPS           *Battery  `json:"ups,omitempty"`
 	Threshold     int       `json:"threshold"`
 	BatteryError  string    `json:"batteryError"`
 	Profiles      []Profile `json:"profiles"`

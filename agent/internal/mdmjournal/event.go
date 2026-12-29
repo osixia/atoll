@@ -84,6 +84,7 @@ var deviceKindValues = map[string]mdmreportv1.DeviceKind{
 	"computer":  mdmreportv1.DeviceKind_DEVICE_KIND_COMPUTER,
 	"adapter":   mdmreportv1.DeviceKind_DEVICE_KIND_ADAPTER,
 	"dock":      mdmreportv1.DeviceKind_DEVICE_KIND_DOCK,
+	"ups":       mdmreportv1.DeviceKind_DEVICE_KIND_UPS,
 	"other":     mdmreportv1.DeviceKind_DEVICE_KIND_OTHER,
 	"unknown":   mdmreportv1.DeviceKind_DEVICE_KIND_UNKNOWN,
 }

@@ -53,6 +53,7 @@ func Scan(sys string) ([]*usbvmv1.Device, error) {
 		playback, capture := AudioPCMs(dir, id)
 		d.Playback, d.Capture = len(playback) > 0, len(capture) > 0
 		d.SecurityKey = len(FIDOHidraw(dir, id)) > 0
+		d.Ups = len(UPSHidraw(dir, id)) > 0
 		devices = append(devices, d)
 	}
 	slices.SortFunc(devices, func(a, b *usbvmv1.Device) int { return strings.Compare(a.BusId, b.BusId) })
@@ -167,12 +168,35 @@ func AudioPCMs(dir, id string) (playback, capture []string) {
 // FIDOHidraw lists the hidraw nodes of the device id under dir (sysfs, its
 // bus/usb/devices) whose function is FIDO alone (devices.IsFIDO): those of a
 // security key, as hidraw0, ordered.
-func FIDOHidraw(dir, id string) []string {
+func FIDOHidraw(dir, id string) []string { return hidraw(dir, id, kinds.IsFIDO) }
+
+// UPSHidraw lists the hidraw nodes of the device id under dir whose function
+// is the one of a UPS (devices.IsUPS), ordered.
+func UPSHidraw(dir, id string) []string { return hidraw(dir, id, kinds.IsUPS) }
+
+// HIDRead tells whether the drivers have read each HID function of the
+// device id under dir: until then, neither FIDOHidraw nor UPSHidraw tells.
+func HIDRead(dir, id string) bool {
+	interfaces, _ := filepath.Glob(filepath.Join(dir, id+":*"))
+	for _, i := range interfaces {
+		if hex(filepath.Dir(i), filepath.Base(i), "bInterfaceClass") != 0x03 {
+			continue
+		}
+		if read, _ := filepath.Glob(filepath.Join(i, "*:*:*.*", "report_descriptor")); len(read) == 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// hidraw lists the hidraw nodes of the device id under dir whose report
+// descriptor is one, ordered.
+func hidraw(dir, id string, is func([]byte) bool) []string {
 	descriptors, _ := filepath.Glob(filepath.Join(dir, id+":*", "*:*:*.*", "report_descriptor"))
 	var names []string
 	for _, d := range descriptors {
 		raw, err := os.ReadFile(d)
-		if err != nil || !kinds.IsFIDO(raw) {
+		if err != nil || !is(raw) {
 			continue
 		}
 		nodes, _ := filepath.Glob(filepath.Join(filepath.Dir(d), "hidraw", "hidraw*"))

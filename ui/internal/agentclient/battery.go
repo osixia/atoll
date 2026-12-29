@@ -30,6 +30,26 @@ type BatteryGuard struct {
 	OffAt              int64  `json:"offAt"`
 	TurningOff         bool   `json:"turningOff"`
 	ForcedAt           int64  `json:"forcedAt"`
+	// UPS is the UPS the USB VM reads, nil without one: for package power.
+	UPS *UPS `json:"-"`
+}
+
+// UPS is what a UPS says; neither OnMains nor OnBattery, its supply is
+// unknown. Percentage is -1 when unknown, Minutes 0.
+type UPS struct {
+	OnMains, OnBattery, Charging bool
+	Percentage, Minutes          int
+}
+
+func upsOf(u *agentv1.UpsState) *UPS {
+	if u == nil {
+		return nil
+	}
+	ups := &UPS{OnMains: u.OnMains, OnBattery: u.OnBattery, Charging: u.Charging, Percentage: -1, Minutes: int(u.Minutes)}
+	if u.Percentage != nil && *u.Percentage <= 100 {
+		ups.Percentage = int(*u.Percentage)
+	}
+	return ups
 }
 
 // Battery is the battery as the last response said; nothing while the agent
@@ -41,7 +61,7 @@ func (c *Client) Battery() BatteryGuard {
 	if b == nil || !c.state.Available {
 		return BatteryGuard{}
 	}
-	return BatteryGuard{UsualProfile: b.UsualProfile, OptimizeOnBattery: b.OptimizeOnBattery, OnLaptopBattery: b.OnLaptopBattery, ProfileFailed: b.ProfileFailed, Warning: int(b.Warning), Shutdown: int(b.Shutdown), Low: b.Low, OffAt: b.OffAt, TurningOff: b.TurningOff, ForcedAt: b.ForcedAt}
+	return BatteryGuard{UsualProfile: b.UsualProfile, OptimizeOnBattery: b.OptimizeOnBattery, OnLaptopBattery: b.OnLaptopBattery, ProfileFailed: b.ProfileFailed, Warning: int(b.Warning), Shutdown: int(b.Shutdown), Low: b.Low, OffAt: b.OffAt, TurningOff: b.TurningOff, ForcedAt: b.ForcedAt, UPS: upsOf(b.Ups)}
 }
 
 // StartOffAt is when the computer turns off for its start screen left

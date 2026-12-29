@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Bluetooth, Camera, CircleHelp, Ellipsis, CreditCard, EthernetPort, HardDrive, Headphones, Keyboard, KeyRound, Laptop, Monitor, Mouse, Printer, Smartphone, type LucideIcon } from 'lucide-react';
+import { Bluetooth, Camera, CircleHelp, Ellipsis, CreditCard, EthernetPort, HardDrive, Headphones, Keyboard, KeyRound, Laptop, Monitor, Mouse, PlugZap, Printer, Smartphone, type LucideIcon } from 'lucide-react';
 import { refOf } from '@/lib/device-types';
 import { api, asksKeyboard, hostOnly, isInput, isletName, pending, waitingNow, type Bluetooth as BluetoothRadio, type DeviceKind, type DeviceRules, type EnvironmentStatus, type Peripheral, type State } from '@/bridge';
 import { useReserved } from '@/components/admin';
@@ -29,7 +29,7 @@ type Run = (action: () => Promise<void>, options?: {free?: boolean}) => Promise<
 const kindIcons: Record<DeviceKind, LucideIcon> = {
   storage: HardDrive, smartcard: CreditCard, printer: Printer, keyboard: Keyboard, mouse: Mouse,
   network: EthernetPort, audio: Headphones, camera: Camera, phone: Smartphone, computer: Laptop,
-  adapter: Bluetooth, dock: Monitor, other: KeyRound, unknown: CircleHelp,
+  adapter: Bluetooth, dock: Monitor, ups: PlugZap, other: KeyRound, unknown: CircleHelp,
 };
 
 // Why a device serves the host rather than one environment.
@@ -37,6 +37,7 @@ function hostRole(d: Peripheral): string {
   // A speaker, a headset or a microphone serves every islet allowed sound.
   if (isInput(d.kind) || d.kind === 'audio') return 'Fonctionne partout';
   if (d.kind === 'adapter') return 'Bluetooth de cet ordinateur';
+  if (d.kind === 'ups') return 'Surveillé par cet ordinateur';
   return 'Partagé avec les îlots qui l’acceptent';
 }
 
@@ -287,7 +288,7 @@ export const bluetoothSearching = (bluetooth: BluetoothRadio) => bluetooth.prese
 // never waiting, and leaves its islet: after a confirmation that reminds to
 // eject a storage device. Without serial number, the black list names the
 // model: the switch then holds for every device of it.
-export const offerable = (d: Peripheral) => !!d.identity && !isInput(d.kind) && d.kind !== 'adapter'
+export const offerable = (d: Peripheral) => !!d.identity && !isInput(d.kind) && d.kind !== 'adapter' && d.kind !== 'ups'
   && (!!d.notOffered || !d.refusal && d.allowed.length > 0);
 // locked: the black list is the policy's, greyed.
 export function OfferSwitch({device: d, islets = [], rules, locked = false, busy, run}: {device: Peripheral; islets?: Islet[]; rules?: DeviceRules; locked?: boolean; busy: boolean; run: Run}) {

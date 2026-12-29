@@ -40,7 +40,7 @@ export function batteryIcon(b: Pick<Battery, 'percentage' | 'measured' | 'onMain
 // rows of a settings group, under a section whose title names the source and
 // its charge (powerHeading), as on the energy page.
 export function PowerStatus({state, rows = false}: {state: State; rows?: boolean}) {
-  const {source, battery, threshold, batteryError} = state.power;
+  const {source, battery, ups, threshold, batteryError} = state.power;
   const unknown = batteryError || 'Alimentation inconnue.';
   const mainsOnly = 'Cet ordinateur n’a ni batterie ni onduleur : une coupure de courant l’éteint sans sauvegarde.';
   if (!source) return rows ? <SettingsRow description={<span className={cn(batteryError && 'text-destructive')}>{unknown}</span>}/>
@@ -64,6 +64,7 @@ export function PowerStatus({state, rows = false}: {state: State; rows?: boolean
   if (rows) return <>
     <SettingsRow className="flex-col items-stretch gap-2 py-3.5">{bar}{line}{error}</SettingsRow>
     {shutdown && <SettingsRow description={shutdown}/>}
+    {ups && <SettingsRow title="Onduleur" description={ups.status}>{ups.measured && <span className="text-sm font-semibold tabular-nums">{ups.percentage} %</span>}</SettingsRow>}
   </>;
   return <div className="grid gap-2">
     <div className="flex items-center gap-2">

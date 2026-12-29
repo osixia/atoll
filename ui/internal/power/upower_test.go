@@ -97,9 +97,8 @@ func TestHealthIndependentOfChargeAndNotAppliedToUPS(t *testing.T) {
 	if b.Health == nil || *b.Health != 45 || b.Percentage != 80 || b.Low {
 		t.Fatalf("charge confused with health: %+v", b)
 	}
-	_, b = supply(display, []device{physical, {Type: typeUPS, IsPresent: true}}, 0, 10)
-	if b.Health != nil {
-		t.Fatal("UPS received laptop battery health")
+	if _, b = supply(device{}, []device{{Type: typeUPS, IsPresent: true}}, 0, 10); b.Health != nil {
+		t.Fatal("UPS received battery health")
 	}
 }
 
@@ -154,5 +153,41 @@ func TestDischargingPercentage(t *testing.T) {
 		if source != SourceUPS || b == nil || b.Measured != zero || b.Low != zero || !zero && b.Status != "Charge inconnue" {
 			t.Errorf("%T %v: %s %+v", value, value, source, b)
 		}
+	}
+}
+
+func TestUPSOfTheUSBVM(t *testing.T) {
+	cut := &UPS{OnBattery: true, Percentage: 50, Minutes: 20}
+	st := withUPS(State{Source: SourceMains}, cut, 15, 5)
+	if b := st.Battery; st.Source != SourceUPS || b == nil || b.Percentage != 50 || b.OnMains || b.Minutes != 18 || st.UPS != nil {
+		t.Fatalf("desktop: %+v %+v", st, st.Battery)
+	}
+	laptop := &Battery{Percentage: 87, Measured: true}
+	st = withUPS(State{Source: SourceBattery, Battery: laptop}, cut, 15, 5)
+	if st.Source != SourceBattery || st.Battery != laptop || st.UPS == nil || st.UPS.Percentage != 50 {
+		t.Fatalf("laptop: %+v", st)
+	}
+	if b := withUPS(State{Source: SourceMains}, &UPS{Percentage: -1}, 15, 5).Battery; b == nil || b.Measured || b.Status != "Charge inconnue" {
+		t.Fatalf("silent UPS: %+v", b)
+	}
+	if st := withUPS(State{BatteryError: unavailable}, cut, 15, 5); st.Source != "" {
+		t.Fatalf("without UPower: %+v", st)
+	}
+	if st := withUPS(State{Source: SourceMains}, nil, 15, 5); st.Source != SourceMains {
+		t.Fatalf("without UPS: %+v", st)
+	}
+}
+
+func TestLaptopBatteryBeforeUPS(t *testing.T) {
+	ups := device{Type: typeUPS, IsPresent: true, Percentage: 3, State: stateDischarging}
+	own := device{Type: typeBattery, PowerSupply: true, IsPresent: true, Percentage: 87, State: stateDischarging, EnergyFull: 20}
+	// The display device may be the UPS.
+	source, b := supply(ups, []device{ups, own}, 15, 5)
+	if source != SourceBattery || b == nil || b.Percentage != 87 || b.Low {
+		t.Fatalf("%s %+v", source, b)
+	}
+	// The battery of a mouse is not the one of the computer.
+	if source, _ := supply(ups, []device{ups, {Type: typeBattery, IsPresent: true, Percentage: 50}}, 15, 5); source != SourceUPS {
+		t.Fatal(source)
 	}
 }

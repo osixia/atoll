@@ -54,8 +54,8 @@ type Reading struct {
 
 type device struct {
 	Type, State, WarningLevel uint32
-	IsPresent                 bool
-	Percentage                float64
+	IsPresent, PowerSupply    bool
+	Percentage, EnergyFull    float64
 }
 
 // Watch reads the reserve, then again at each change UPower signals, and
@@ -164,9 +164,8 @@ func drain(signals chan *dbus.Signal, consume func(*dbus.Signal)) bool {
 	}
 }
 
-// read reads the reserve: a UPS when one is present, else the combined
-// laptop battery that UPower shows as its display device. A failure reads
-// nothing measured.
+// read reads the reserve: the battery of a laptop, which decides alone, else
+// a UPS (ARCHITECTURE.md 10.3). A failure reads nothing measured.
 func read(ctx context.Context, conn *dbus.Conn) Reading {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -179,16 +178,70 @@ func read(ctx context.Context, conn *dbus.Conn) Reading {
 	if len(paths) > 64 {
 		paths = paths[:64]
 	}
+	var devices []device
 	for _, p := range paths {
-		if d, err := readDevice(ctx, conn, p); err == nil && d.Type == typeUPS && d.IsPresent {
-			return reading(d)
+		if d, err := readDevice(ctx, conn, p); err == nil {
+			devices = append(devices, d)
 		}
 	}
-	d, err := readDevice(ctx, conn, displayDevice)
-	if err != nil || d.Type != typeBattery || !d.IsPresent {
+	display, err := readDevice(ctx, conn, displayDevice)
+	if err != nil {
+		display = device{}
+	}
+	return choose(display, devices)
+}
+
+// choose reads the reserve that decides: without a UPS, the combined battery
+// UPower shows as its display device.
+func choose(display device, devices []device) Reading {
+	for _, d := range devices {
+		if d.Type != typeUPS || !d.IsPresent {
+			continue
+		}
+		if own, ok := ownBattery(devices); ok {
+			return reading(own)
+		}
+		return reading(d)
+	}
+	if display.Type != typeBattery || !display.IsPresent {
 		return Reading{}
 	}
-	return reading(d)
+	return reading(display)
+}
+
+// ownBattery is the battery of the computer among devices, false without
+// one: beside a UPS, the display device of UPower may be the UPS. Several
+// count as one, by the energy each can hold, without a time left.
+func ownBattery(devices []device) (device, bool) {
+	var own []device
+	for _, d := range devices {
+		if d.Type == typeBattery && d.PowerSupply && d.IsPresent {
+			own = append(own, d)
+		}
+	}
+	if len(own) == 0 {
+		return device{}, false
+	}
+	if len(own) == 1 {
+		return own[0], true
+	}
+	all := device{Type: typeBattery, PowerSupply: true, IsPresent: true, State: own[0].State, WarningLevel: own[0].WarningLevel}
+	var charge, full float64
+	for _, d := range own {
+		// One that discharges powers the computer, whatever the others do;
+		// one that charges tells the mains.
+		if d.State == stateDischarging || d.State == stateCharging && all.State != stateDischarging {
+			all.State = d.State
+		}
+		all.WarningLevel = min(all.WarningLevel, d.WarningLevel)
+		charge += d.Percentage * d.EnergyFull
+		full += d.EnergyFull
+	}
+	all.Percentage = math.NaN()
+	if full > 0 && !math.IsInf(full, 0) {
+		all.Percentage = charge / full
+	}
+	return all, true
 }
 
 func readDevice(ctx context.Context, conn *dbus.Conn, path dbus.ObjectPath) (device, error) {
@@ -210,6 +263,8 @@ func decodeDevice(props map[string]dbus.Variant) device {
 	d.State, _ = props["State"].Value().(uint32)
 	get("WarningLevel", &d.WarningLevel)
 	get("IsPresent", &d.IsPresent)
+	get("PowerSupply", &d.PowerSupply)
+	get("EnergyFull", &d.EnergyFull)
 	// UPower specifies a double. Reject missing or mistyped values,
 	// including numeric values Variant.Store would silently convert.
 	if percent, ok := props["Percentage"].Value().(float64); ok {
@@ -230,7 +285,7 @@ func reading(d device) Reading {
 	case stateDischarging, stateEmpty, statePendingDischarge:
 		r.OnBattery = true
 	default:
-		return Reading{}
+		return Reading{Laptop: r.Laptop}
 	}
 	if !math.IsNaN(d.Percentage) && d.Percentage >= 0 && d.Percentage <= 100 {
 		r.Measured = true

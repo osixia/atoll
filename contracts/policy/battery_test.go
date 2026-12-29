@@ -15,6 +15,11 @@ func TestBatteryThresholds(t *testing.T) {
 			t.Errorf("%d and %d: %v", c.warning, c.shutdown, err)
 		}
 	}
+	// Only the warning given, as low as the default shutdown: it stays under.
+	low := Computer{BatteryWarning: &Setting[int]{Value: 10}}
+	if r := low.Battery(); r.Warning != 10 || r.Shutdown != 7 || low.validateBattery() != nil {
+		t.Errorf("warning at 10 %% alone: %v", r)
+	}
 	// Only the shutdown given: still under the default warning.
 	if err := (Computer{BatteryShutdown: &Setting[int]{Value: 10}}).validateBattery(); err != nil {
 		t.Errorf("10 %% under the default warning: %v", err)

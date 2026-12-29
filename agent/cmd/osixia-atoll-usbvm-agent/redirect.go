@@ -206,6 +206,9 @@ func redirectDevice(stream *os.File, busID string, number uint32) error {
 	if isKeyHeld(busID) {
 		return errors.New("opening a vault")
 	}
+	if err := refuseUPS(busID); err != nil {
+		return err
+	}
 	// usbredirect only speaks TCP: it connects to the loopback, where only
 	// this agent listens, for this device only.
 	l, err := net.Listen("tcp", "127.0.0.1:0")

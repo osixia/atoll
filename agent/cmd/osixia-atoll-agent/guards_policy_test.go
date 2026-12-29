@@ -45,12 +45,12 @@ func TestConfigurationRechecksGuards(t *testing.T) {
 		}
 	}
 
-	battery.Update(onBattery(18))
+	battery.Update(onBattery(22))
 	start.Activity(false)
 	if battery.State().Low || len(*waits) != 1 || (*waits)[0].after != (policy.DefaultStartScreenOff-1)*time.Minute {
 		t.Fatal("not at the defaults", battery.State(), len(*waits))
 	}
-	give(2, "Accueil", 20, 5, 5)
+	give(2, "Accueil", 25, 5, 5)
 	if !battery.State().Low || told != 1 {
 		t.Fatal("the warning waits for the next reading", told)
 	}
@@ -60,12 +60,12 @@ func TestConfigurationRechecksGuards(t *testing.T) {
 	// Only the name changes: the wait goes on, its last minute too.
 	(*waits)[1].fire()
 	offAt := start.OffAt()
-	give(3, "Atelier", 20, 5, 5)
+	give(3, "Atelier", 25, 5, 5)
 	if told != 1 || len(*waits) != 3 || offAt == 0 || start.OffAt() != offAt {
 		t.Fatal("started again with nothing changed", told, len(*waits), offAt, start.OffAt())
 	}
 	battery.Update(onBattery(8))
-	give(4, "Atelier", 20, 10, 5)
+	give(4, "Atelier", 25, 10, 5)
 	if len(*countdowns) != 1 || battery.State().OffAt == 0 {
 		t.Fatal("no countdown at the new shutdown threshold")
 	}

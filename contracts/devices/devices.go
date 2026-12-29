@@ -40,6 +40,10 @@ const (
 	// DisplayLink dock, lent to it by the USB VM (ARCHITECTURE.md 11.6.1):
 	// it serves the computer.
 	KindDock = "dock"
+	// KindUPS is a UPS (WithUPS): only read, for the emergency shutdown
+	// (ARCHITECTURE.md 10.3), it serves the computer. An islet could order it
+	// to cut the power.
+	KindUPS = "ups"
 	// KindOther is an identified device of no listed kind, such as a
 	// security key; KindUnknown one whose function cannot be established,
 	// such as a vendor-specific device that may hide a network function.
@@ -57,7 +61,7 @@ func Admitted(kind string, wifi bool) (toIslets bool, refusal string) {
 	switch kind {
 	case KindStorage, KindSmartcard, KindPrinter, KindOther, KindCamera:
 		return true, ""
-	case KindKeyboard, KindMouse, KindAdapter, KindAudio, KindPhone, KindComputer, KindDock:
+	case KindKeyboard, KindMouse, KindAdapter, KindAudio, KindPhone, KindComputer, KindDock, KindUPS:
 		return false, ""
 	case KindNetwork:
 		if wifi {
@@ -190,7 +194,7 @@ type Ref struct {
 
 // ShownKinds lists the kinds a device can be shown as.
 var ShownKinds = []string{KindStorage, KindSmartcard, KindPrinter, KindKeyboard, KindMouse, KindNetwork, KindAudio, KindCamera,
-	KindPhone, KindComputer, KindAdapter, KindDock, KindOther, KindUnknown, KindSecurityKey}
+	KindPhone, KindComputer, KindAdapter, KindDock, KindUPS, KindOther, KindUnknown, KindSecurityKey}
 
 func (r Ref) matches(bus, identity string) bool {
 	return r.Bus == bus && r.Identity != "" &&

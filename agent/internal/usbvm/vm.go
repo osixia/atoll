@@ -48,6 +48,11 @@ type Manager struct {
 	// same socket, by its mark (plug.go), as Changed does. The VM stopping
 	// unplugs nothing: what it no longer has is told once it settled again.
 	Gone func(busID, mark string)
+	// UPS tells what the UPS of the VM says, at each change, nil without
+	// one or once the VM no longer answers. Called without the lock, one
+	// call at a time.
+	UPS func(*usbvmv1.Ups)
+	ups *usbvmv1.Ups // last told, by the goroutine of Run alone
 	// Back tells that the inventory of a VM started again settled, on its
 	// own goroutine: Away is false from then on.
 	Back func()
@@ -238,6 +243,7 @@ func (m *Manager) Run(ctx context.Context) {
 			log.Printf("usbvm: %v; starting again", err)
 		}
 		m.set(false, nil)
+		m.tellUPS(nil)
 		m.setDown(ctx.Err() == nil)
 		// A VM that keeps failing starts again, without end, its
 		// controllers never given back to the computer by themselves, on our
@@ -259,6 +265,17 @@ func (m *Manager) Stop(ctx context.Context) error {
 
 func (m *Manager) virsh(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {
 	return m.Virsh(ctx, stdin, args...)
+}
+
+func (m *Manager) tellUPS(ups *usbvmv1.Ups) {
+	if m.UPS == nil || proto.Equal(m.ups, ups) {
+		return
+	}
+	if (m.ups == nil) != (ups == nil) {
+		log.Printf("usbvm: UPS followed: %t", ups != nil)
+	}
+	m.ups = ups
+	m.UPS(ups)
 }
 
 func (m *Manager) set(connected bool, devices []*usbvmv1.Device) {
@@ -406,6 +423,7 @@ func (m *Manager) follow(ctx context.Context) error {
 		},
 		func(d *usbvmv1.Devices) {
 			m.set(true, d.Devices)
+			m.tellUPS(d.Ups)
 			m.noteMemory(d.AvailableKib)
 		}, nil)
 }
@@ -479,6 +497,7 @@ func (m *Manager) Agent() *agentv1.UsbVm {
 		}
 		a.Playback, a.Capture = d.Playback, d.Capture
 		a.SecurityKey = d.SecurityKey || m.seenKeys[d.BusId]
+		a.Ups = d.Ups
 		a.NetworkAdapter, a.WifiAdapter = IsNetworkAdapter(d), IsWiFiAdapter(d)
 		if l := m.lendings[d.BusId]; l != nil {
 			a.Lend, a.LendReason = l.agentState(), l.Reason

@@ -167,6 +167,8 @@ func keptInventory(root string) (devices []*usbvmv1.Device, settled bool) {
 			for _, f := range functions {
 				if raw, err := os.ReadFile(f); err == nil && kinds.IsFIDO(raw) {
 					d.SecurityKey = true
+				} else if err == nil && kinds.IsUPS(raw) {
+					d.Ups = true
 				}
 			}
 		}

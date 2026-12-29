@@ -2208,6 +2208,21 @@ message BatteryGuard {
   bool optimize_on_battery = 8;
   bool on_laptop_battery = 9;
   bool profile_failed = 10;
+  // The UPS the USB VM reads, absent without one.
+  UpsState ups = 11;
+}
+
+// UpsState is a UPS plugged in by USB, as the USB VM reads it and
+// osixia-atoll-agent bounds it. Neither on_mains nor on_battery: its supply is
+// unknown.
+message UpsState {
+  bool on_mains = 1;
+  bool on_battery = 2;
+  // Absent when unknown.
+  optional uint32 percentage = 3;
+  // The time left on battery, 0 when unknown.
+  uint32 minutes = 4;
+  bool charging = 5;
 }
 
 // StationLock is the lock of the computer (ARCHITECTURE.md 11.1.3), which
@@ -2741,6 +2756,8 @@ message UsbDevice {
   // It has the FIDO function of a security key, noted before an islet took
   // it: only shown (contracts/devices, ShownKind).
   bool security_key = 24;
+  // It has the function of a UPS (contracts/devices, WithUPS).
+  bool ups = 25;
 }
 
 // LendState is where the lending of a device to the computer stands.

@@ -38,7 +38,8 @@ export type PowerSource = 'battery' | 'ups' | 'mains' | '';
 // A charge that is not measured is never shown as zero.
 export interface Battery { percentage: number; measured: boolean; status: string; charging: boolean; onMains: boolean; low: boolean; minutes: number; health?: number | null }
 export interface PowerState {
-  source: PowerSource; battery: Battery | null; threshold: number; batteryError: string;
+  // ups is a UPS beside the battery of a laptop, which alone decides.
+  source: PowerSource; battery: Battery | null; ups?: Battery | null; threshold: number; batteryError: string;
   profiles: {id: PowerProfileID; available: boolean}[]; activeProfile: string; canSet: boolean; profilesError: string; degraded: boolean;
 }
 // A saved network connects without a password. bars is the signal in four
@@ -186,7 +187,7 @@ export interface Portal { pagesOff?: boolean; detected: boolean; open: boolean; 
 // active one, if the policy allows it there; otherwise it waits on the host.
 // Keyboards and mice stay on the host.
 export type DeviceKind = 'storage' | 'smartcard' | 'printer' | 'keyboard' | 'mouse' | 'network' | 'audio' | 'camera'
-  | 'phone' | 'computer' | 'adapter' | 'dock' | 'other' | 'unknown';
+  | 'phone' | 'computer' | 'adapter' | 'dock' | 'ups' | 'other' | 'unknown';
 export type Bus = 'usb' | 'bluetooth';
 export type ShownKind = DeviceKind | 'security-key';
 export const isInput = (kind: DeviceKind) => kind === 'keyboard' || kind === 'mouse';

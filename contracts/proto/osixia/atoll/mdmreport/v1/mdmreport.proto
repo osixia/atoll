@@ -857,6 +857,7 @@ enum DeviceKind {
   DEVICE_KIND_OTHER = 13;
   // Nothing it declares shows what it does.
   DEVICE_KIND_UNKNOWN = 14;
+  DEVICE_KIND_UPS = 15;
 }
 
 enum Decision {

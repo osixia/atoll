@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/osixia/atoll/agent/internal/upower"
+	usbvmv1 "github.com/osixia/atoll/agent/internal/usbvmproto/v1"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/policy"
 )
@@ -43,8 +44,15 @@ type batteryGuard struct {
 	onLow  func()
 	energy *energy
 
-	mu      sync.Mutex
+	mu sync.Mutex
+	// reading is the reserve that decides (choose): host, what UPower
+	// tells, or ups, what the USB VM reads.
 	reading upower.Reading
+	host    upower.Reading
+	ups     *usbvmv1.Ups
+	// hasLaptop: the computer has a battery of its own, which decides alone,
+	// even while it is not measured.
+	hasLaptop bool
 	// decided is the thresholds of the last decision.
 	decided policy.BatteryRules
 	// low stays on from the warning until the computer is plugged in: the
@@ -75,7 +83,9 @@ func (g *batteryGuard) Run(ctx context.Context) {
 // Update decides on a new reading of the battery.
 func (g *batteryGuard) Update(r upower.Reading) {
 	g.mu.Lock()
-	g.reading = r
+	g.host = r
+	g.hasLaptop = g.hasLaptop || r.Laptop
+	g.choose()
 	changed := g.decide()
 	g.mu.Unlock()
 	if g.energy != nil {
@@ -83,6 +93,36 @@ func (g *batteryGuard) Update(r upower.Reading) {
 	}
 	if changed {
 		g.changed()
+	}
+}
+
+// UpdateUPS decides on what the UPS of the USB VM tells, nil without one or
+// once the VM no longer answers.
+func (g *batteryGuard) UpdateUPS(ups *usbvmv1.Ups) {
+	g.mu.Lock()
+	g.ups = ups
+	g.choose()
+	g.decide()
+	g.mu.Unlock()
+	g.changed()
+}
+
+// choose takes the reserve that decides: the battery of a laptop, which
+// powers it whatever a UPS says (ARCHITECTURE.md 10.3), else the UPS. The
+// caller holds g.mu.
+func (g *batteryGuard) choose() {
+	g.reading = g.host
+	if g.hasLaptop && !g.host.Laptop {
+		// Not measured, or a UPS UPower gives meanwhile.
+		g.reading = upower.Reading{}
+	}
+	if g.hasLaptop || g.host.OnMains || g.host.OnBattery || g.ups == nil {
+		return
+	}
+	g.reading = upower.Reading{
+		OnMains:   g.ups.Supply == usbvmv1.UpsSupply_UPS_SUPPLY_MAINS,
+		OnBattery: g.ups.Supply == usbvmv1.UpsSupply_UPS_SUPPLY_BATTERY,
+		Measured:  g.ups.Percentage != nil, Percentage: int(g.ups.GetPercentage()), Action: g.ups.Critical,
 	}
 }
 
@@ -120,16 +160,17 @@ func (g *batteryGuard) decide() bool {
 		}
 		return low != g.low || phase != g.phase
 	}
-	if !r.Measured || !r.OnBattery {
+	// A UPS without a known charge still tells when it is about to give out.
+	if !r.OnBattery || !r.Measured && !r.Action {
 		return false
 	}
-	if r.Percentage <= rules.Warning {
+	if r.Measured && r.Percentage <= rules.Warning {
 		if !g.low {
 			g.laptop = r.Laptop
 		}
 		g.low = true
 	}
-	if g.phase == batteryFine && (r.Percentage <= rules.Shutdown || r.Action) {
+	if g.phase == batteryFine && (r.Measured && r.Percentage <= rules.Shutdown || r.Action) {
 		log.Printf("battery: %d %%, emergency shutdown in %v", r.Percentage, batteryCountdown)
 		g.low = true
 		g.laptop = r.Laptop
@@ -206,6 +247,10 @@ func (g *batteryGuard) State() *agentv1.BatteryGuard {
 	}
 	if g.phase == batteryTurningOff {
 		s.ForcedAt = g.forcedAt.UnixMilli()
+	}
+	if u := g.ups; u != nil {
+		s.Ups = &agentv1.UpsState{OnMains: u.Supply == usbvmv1.UpsSupply_UPS_SUPPLY_MAINS, OnBattery: u.Supply == usbvmv1.UpsSupply_UPS_SUPPLY_BATTERY,
+			Percentage: u.Percentage, Minutes: u.Minutes, Charging: u.Charging}
 	}
 	return s
 }
