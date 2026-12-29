@@ -200,7 +200,7 @@ export function HomeArrangement({state, groups, ids, busy, header, tile, reorder
       {canCreate && <NewGroupTarget/>}
     </div>
     <DragOverlay dropAnimation={null}>{dragged && (dragged.kind === 'environment'
-      ? <div inert aria-hidden="true" className="pointer-events-none grid h-full cursor-grabbing rounded-2xl bg-background shadow-xl">{tile(dragged.id, null)}</div>
+      ? <div inert aria-hidden="true" className="pointer-events-none grid h-full cursor-grabbing rounded-2xl shadow-xl">{tile(dragged.id, null)}</div>
       : <div inert aria-hidden="true" className="pointer-events-none grid gap-3 rounded-2xl bg-background p-3 shadow-xl ring-1 ring-border">
         {header(dragged.group, null)}
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{originalMembers(dragged.group).map(id => <div key={id}>{tile(id, null)}</div>)}</div>

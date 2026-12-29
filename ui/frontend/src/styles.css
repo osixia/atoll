@@ -52,6 +52,10 @@
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(0.975 0.002 286);
+  /* The cards of the home page over its waves (card-decor.tsx), as the pane
+     of the start (StartPanel, vault-page.tsx); opaque in high contrast. */
+  --home-card: color-mix(in oklab, var(--foreground) 6%, transparent);
+  --home-card-border: color-mix(in oklab, var(--foreground) 12%, transparent);
   --card-foreground: oklch(0.145 0 0);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.145 0 0);
@@ -120,6 +124,8 @@
    pills outlined, and the waves fainter behind the texts. Only colours:
    the layout and the sizes stay. */
 [data-contrast="high"] {
+  --home-card: var(--card);
+  --home-card-border: var(--border);
   --muted-foreground: oklch(0.38 0 0);
   --border: oklch(0.5 0 0);
   --input: oklch(0.45 0 0);

@@ -17,7 +17,9 @@ test('only Atoll draws a scene, both looks keep the islet colour when open', () 
     }
     view.rerender(tile('sober'));
     assert.equal(view.container.childElementCount, 0);
-    assert.equal(cardSurface('sober', color, false).backgroundImage, 'none');
+    assert.equal(cardSurface('sober', color, false).backgroundColor, 'var(--card)');
+    assert.equal(cardSurface('atoll', color, false).backgroundColor, 'var(--home-card)');
+    assert.equal(cardSurface('atoll', color, false).borderColor, 'var(--home-card-border)');
     assert.equal(cardSurface('sober', color, true).borderColor, color);
   } finally { view.unmount(); }
 });
