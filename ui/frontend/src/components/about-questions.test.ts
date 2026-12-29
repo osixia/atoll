@@ -1,8 +1,9 @@
+import '@/test/dom';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { questions } from '@/components/about-questions';
+import { questionGroups } from '@/components/about-questions';
 
 // The screens of the interface, but the questions themselves and the tests.
 function sources(dir: string): string[] {
@@ -17,8 +18,8 @@ function sources(dir: string): string[] {
 // renamed there, the answer has to follow.
 test('the answers quote only labels the screens write', () => {
   const screens = sources('src').join('\n');
-  for (const q of questions) {
-    for (const [, label] of q.answer.matchAll(/« ([^»]+) »/g)) {
+  for (const q of questionGroups.flatMap(g => g.questions)) {
+    for (const [, label] of [...q.steps ?? [], q.note ?? ''].join(' ').matchAll(/« ([^»]+) »/g)) {
       assert.ok(screens.includes(label), `${q.id}: « ${label} » is on no screen`);
     }
   }

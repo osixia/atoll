@@ -16,6 +16,11 @@ export function GradientIcon({icon: Icon, className}: {icon: LucideIcon; classNa
   </Icon>;
 }
 
+// A white icon on a full disc, of the same violet.
+export function GradientDisc({icon: Icon, className}: {icon: LucideIcon; className?: string}) {
+  return <span aria-hidden="true" className={cn('flex size-8 shrink-0 items-center justify-center rounded-full bg-linear-135 from-violet-400 via-primary to-indigo-700 text-white [&_svg]:size-4', className)}><Icon/></span>;
+}
+
 // A card with its title and a few words, and large in its background,
 // bottom right, a little cut by its edge, lightly violet, an icon: the
 // pages of the settings, and what the first start tells. The icon plays

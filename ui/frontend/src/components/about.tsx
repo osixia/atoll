@@ -156,7 +156,7 @@ export function StateBanner({state, report, failed, busy, run, navigate, classNa
   const tone = problem?.tone ?? (failed || check ? 'warn' : 'fine');
   if (!report && !failed) return <Skeleton className={cn('w-full', compact ? 'h-18 rounded-2xl' : 'h-full min-h-64 rounded-3xl', className)}/>;
   const content = <>
-    <span className={cn('relative flex shrink-0 items-center justify-center', compact ? 'size-9 self-start rounded-xl [&_svg]:size-4.5' : 'osixia-atoll-state-disc mb-5 size-24 rounded-full bg-linear-135 text-white [&_svg]:size-12', (compact ? tints : discs)[tone])}>
+    <span className={cn('relative flex shrink-0 items-center justify-center', compact ? 'size-9 self-start rounded-xl [&_svg]:size-4.5' : 'osixia-atoll-state-disc mb-5 size-24 rounded-full bg-linear-135 text-white [&_svg]:size-12 [&_svg]:overflow-visible', (compact ? tints : discs)[tone])}>
       {tone === 'fine' ? <Check className="osixia-atoll-state-check" strokeWidth={2.2}/> : tone === 'bad' ? <TriangleAlert className="osixia-atoll-state-alert"/> : <CircleAlert className="osixia-atoll-state-alert"/>}
       {/* Seen only when the tile is hovered or focused (styles.css). */}
       {!compact && <Activity aria-hidden="true" className="osixia-atoll-state-pulse absolute" strokeWidth={2.2}/>}

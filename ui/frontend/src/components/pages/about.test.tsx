@@ -5,7 +5,7 @@ import { act } from 'react';
 import { render } from '@/test/dom';
 import type { api, Panel, State } from '@/bridge';
 import { DetailsPage } from '@/components/about';
-import { questions } from '@/components/about-questions';
+import { AboutQuestions, questionGroups } from '@/components/about-questions';
 import { tabOf, trail } from '@/navigation';
 import { AboutPage } from './about';
 
@@ -57,7 +57,7 @@ test('its pages lead back to it, and the delays of the lock are in « Mon espace
     assert.equal(tabOf(panel), 'about');
     assert.deepEqual(trail(panel), ['about', panel]);
   }
-  assert.equal(questions.find(q => q.id === 'lock')!.page, 'space');
+  assert.equal(questionGroups.flatMap(g => g.questions).find(q => q.id === 'lock')!.page, 'space');
 });
 
 test('the state opens the details, whole when all is well, by its button beside those of a problem', async () => {
@@ -90,4 +90,25 @@ test('the details name each element, what is to check first', async () => {
     await act(async () => {});
     assert.equal(view.container.textContent, 'USBVos clésNe répond pasRéseauEn service');
   } finally { view.unmount(); delete window.go; }
+});
+
+test('a question chosen shows its answer and its page; those about two islets only with two', () => {
+  const opened: Panel[] = [];
+  const page = (count: number) => <AboutQuestions state={{...base, environments: Array.from({length: count}, (_, i) => ({id: `${i}`}))} as unknown as State} navigate={panel => opened.push(panel)}/>;
+  const view = render(page(1));
+  const button = (text: string) => [...view.container.querySelectorAll('button')].find(b => b.textContent === text);
+  const answer = () => view.container.querySelector('[aria-label="Réponse"]')!;
+  try {
+    assert.ok(!button('Envoyer un fichier d’un îlot à un autre'));
+    assert.match(answer().textContent!, /^Pourquoi des îlots séparés/);
+    assert.equal(answer().getAttribute('aria-live'), null);
+    act(() => button('Utiliser une clé USB dans un îlot')!.click());
+    assert.equal(answer().querySelectorAll('li').length, 3);
+    assert.equal(answer().getAttribute('aria-live'), 'polite');
+    assert.equal(view.container.querySelector('[aria-current]')!.textContent, 'Utiliser une clé USB dans un îlot');
+    act(() => button('Voir les périphériques')!.click());
+    assert.deepEqual(opened, ['devices']);
+    view.rerender(page(2));
+    assert.ok(button('Envoyer un fichier d’un îlot à un autre'));
+  } finally { view.unmount(); }
 });
