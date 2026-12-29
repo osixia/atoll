@@ -14,7 +14,6 @@ import { IdleWarning, OtherScreenMessage, ScreenNumber } from '@/components/veil
 import { PageFailure } from '@/components/page-guard';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Separator } from '@/components/ui/separator';
 import { headerLeave, headerRound } from '@/components/header-buttons';
 
 // The preview (make preview): the screens outside the window of Osixia
@@ -77,7 +76,6 @@ function FullWindowDecor() {
       </Tabs>
       <div className="flex items-center justify-end gap-2">
         <Button variant="ghost" size="icon" className={headerRound} aria-label="Accessibilité"><PersonStanding/></Button>
-        <Separator orientation="vertical" className="data-[orientation=vertical]:h-5"/>
         <Button variant="outline" className={headerLeave}><X/>Fermer</Button>
       </div>
     </header>

@@ -21,7 +21,6 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
-import { Separator } from '@/components/ui/separator';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import { type BatteryGuard, type ScreenPlace, type State, type USBFile } from '@/bridge';
@@ -439,7 +438,6 @@ export function Bare({children, view, organization, background, shutdown: canShu
     {center && <div className="absolute left-1/2 -translate-x-1/2">{center}</div>}
     <div className="ml-auto flex items-center gap-2">
       {view && setView && view.mode !== 'locked' && <AccessibilityChoice view={view} setView={setView} hint="Accessibilité"><Button variant="ghost" size="icon" className={headerRound} aria-label="Accessibilité"><PersonStanding/></Button></AccessibilityChoice>}
-      {view && setView && view.mode !== 'locked' && canShutdown && <Separator orientation="vertical" className="data-[orientation=vertical]:h-5"/>}
       {canShutdown && setView && <ShutdownDialog setView={setView} locked={view?.mode === 'locked'}><Button variant="outline" className={headerLeave}><Power/>Éteindre</Button></ShutdownDialog>}
     </div>
   </header>;

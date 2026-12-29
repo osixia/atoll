@@ -71,7 +71,6 @@ export function SiteHeader({panel, navigate, state, busy, run}: {
       {state?.problem?.bad && <HeaderBadge label="Anomalie · voir quoi faire" icon={<TriangleAlert className="text-destructive"/>} onClick={() => navigate('about')}>Anomalie</HeaderBadge>}
       {state?.reducedProtection && <HeaderBadge label="Protection réduite · voir pourquoi" icon={<TriangleAlert className="text-amber-600 dark:text-amber-400"/>} onClick={() => navigate(administrationShown(state) ? 'computer' : 'protection')}>Protection réduite</HeaderBadge>}
       {state && <AccessibilityMenu state={state} busy={busy} run={run}/>}
-      {state && <Separator orientation="vertical" className="data-[orientation=vertical]:h-5"/>}
       {/* Closing in words, apart from the person: a cross alone said
           neither what it closed nor where it led. */}
       <Button variant="outline" className={headerLeave} onClick={close}><X/>Fermer</Button>
