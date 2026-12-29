@@ -41,8 +41,9 @@ export function IsletDestinations({state, source, destinations, actions}: {
 
 // A button of an islet row shown only under the pointer or the keyboard, its
 // place kept so that the rows do not move; always on a touch screen, as
-// joining a Wi-Fi network.
-export const revealedIslet = 'opacity-0 transition-opacity group-hover/islet:opacity-100 group-focus-within/islet:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100';
+// joining a Wi-Fi network. They stay while the menu of the row is open, the
+// pointer and the focus then in the menu, outside the row.
+export const revealedIslet = 'opacity-0 transition-opacity group-hover/islet:opacity-100 group-focus-within/islet:opacity-100 group-has-[[aria-expanded=true]]/islet:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100';
 
 // An islet in the rows of a settings group, as on its card of the home
 // page: its icon in a square of its colour, its name, where it is, then its

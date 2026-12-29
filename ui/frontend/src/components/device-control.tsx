@@ -228,7 +228,7 @@ export function ConnectButton({device, busy, run}: {device: Peripheral; busy: bo
 }
 
 // Its place kept while it does not show: the rows do not move.
-export const revealed = 'opacity-0 transition-opacity group-hover/device:opacity-100 group-focus-within/device:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100';
+export const revealed = 'opacity-0 transition-opacity group-hover/device:opacity-100 group-focus-within/device:opacity-100 group-has-[[aria-expanded=true]]/device:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100';
 
 // The forgetting of a paired device, seldom: in a menu shown under the
 // pointer, as for a saved Wi-Fi network, rather than a second button.

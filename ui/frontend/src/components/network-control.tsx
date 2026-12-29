@@ -738,7 +738,7 @@ const forgetLosses = (secured: boolean, active: boolean) => [secured && 'Il faud
 
 // A button of a Wi-Fi row shown only under the pointer or the keyboard, its
 // place kept so that the rows do not move; always on a touch screen.
-const revealedNetwork = 'opacity-0 transition-opacity group-hover/network:opacity-100 group-focus-within/network:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100';
+const revealedNetwork = 'opacity-0 transition-opacity group-hover/network:opacity-100 group-focus-within/network:opacity-100 group-has-[[aria-expanded=true]]/network:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100';
 // The same for a button that may be greyed out, a port without its cable:
 // hidden too until revealed, then greyed.
 const revealedDisabled = cn(revealedNetwork, 'disabled:opacity-0 group-hover/network:disabled:opacity-50 group-focus-within/network:disabled:opacity-50 [@media(hover:none)]:disabled:opacity-50');
