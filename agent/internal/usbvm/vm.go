@@ -2,6 +2,7 @@ package usbvm
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"net"
 	"os"
@@ -61,6 +62,10 @@ type Manager struct {
 	// Prepare publishes the account of the VM before each start
 	// (sysvm.Create): without it, the VM does not start.
 	Prepare func(context.Context, sysvm.Account) error
+	// InputsMeanwhile, in an added session, leaves the computer its
+	// keyboards and mice until the VM answers for the first time (taken).
+	InputsMeanwhile bool
+	taken           atomic.Bool
 
 	mu sync.Mutex
 	// plugs are the devices plugged in, by bus identifier (plug.go);
@@ -224,15 +229,27 @@ func (m *Manager) Run(ctx context.Context) {
 	defer m.endLendings()
 	// Lendings left by a osixia-atoll-agent that stopped without ending them.
 	vhciDetachAll()
-	if err := m.guard(); err != nil {
-		log.Printf("usbvm: admission guard: %v; not started", err)
-		return
-	}
-	if err := m.holdPorts(); err != nil {
-		log.Printf("usbvm: %v: not started", err)
-		return
-	}
 	var restarts sysvm.Restarts
+	// Without its guard, the VM does not start; tried again as a VM that
+	// fails, the computer taking nothing back.
+	for ctx.Err() == nil {
+		started, err := time.Now(), m.guard()
+		if err != nil {
+			err = fmt.Errorf("admission guard: %w", err)
+		} else {
+			err = m.holdPorts()
+		}
+		if err == nil {
+			break
+		}
+		log.Printf("usbvm: %v; not started", err)
+		m.setDown(true)
+		select {
+		case <-ctx.Done():
+		case <-time.After(restarts.After(started)):
+		}
+	}
+	limited := false
 	for ctx.Err() == nil {
 		started := time.Now()
 		if err := m.start(ctx); err != nil {
@@ -245,6 +262,10 @@ func (m *Manager) Run(ctx context.Context) {
 		m.set(false, nil)
 		m.tellUPS(nil)
 		m.setDown(ctx.Err() == nil)
+		if m.InputsMeanwhile && !limited && !m.taken.Load() {
+			limited = true
+			go m.inputsMeanwhile(ctx)
+		}
 		// A VM that keeps failing starts again, without end, its
 		// controllers never given back to the computer by themselves, on our
 		// ISO as in an added session: a device cannot make it fail to reach
@@ -422,6 +443,7 @@ func (m *Manager) follow(ctx context.Context) error {
 			}()
 		},
 		func(d *usbvmv1.Devices) {
+			m.taken.Store(true)
 			m.set(true, d.Devices)
 			m.tellUPS(d.Ups)
 			m.noteMemory(d.AvailableKib)

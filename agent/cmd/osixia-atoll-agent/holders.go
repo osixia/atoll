@@ -401,6 +401,14 @@ func (a *abilities) refreshOlder(age time.Duration) {
 // its functions back.
 const sessionGrace = time.Minute
 
+// usbFreed tells whether the computer, started with its USB promised to the
+// USB VM, drives all of it again: never while the VM holds it, failing or
+// not, nor while an Osixia Atoll session is open and the USB is to go there
+// (ARCHITECTURE.md 11.6.1, « Défaillance »).
+func usbFreed(open bool, holder holders.Holder, kept bool) bool {
+	return holder != holders.VM && !(open && kept)
+}
+
 // imageStamp is what an image was found to be: its files as they were, and
 // whether their fingerprints matched its manifest.
 type imageStamp struct {

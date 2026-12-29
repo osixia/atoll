@@ -627,9 +627,10 @@ func main() {
 	// In an added session, the computer starting with its USB drives all its
 	// devices, which a USB VM stopped with osixia-atoll-agent before left
 	// unauthorized; while the USB VM is to take them again, chosen by the
-	// person or imposed, its keyboards and mice alone (AuthorizeInputs). If
-	// the VM does not come, the holders give the computer its USB back: on
-	// its failure, or without an Osixia Atoll session within sessionGrace.
+	// person or imposed, its keyboards and mice alone (AuthorizeInputs),
+	// however long the VM takes. The computer gets the rest back only without
+	// an Osixia Atoll session, or once the USB is no longer to go to the VM
+	// (freeUSB).
 	usbPromised := usb == nil && mode == holders.Session && promised(holders.USB)
 	if usb == nil && mode == holders.Session {
 		if usbPromised {
@@ -1584,6 +1585,16 @@ func main() {
 	} else {
 		go sessions.Run(ctx)
 	}
+	freeUSB := func(open bool) {
+		if usbPromised && usbFreed(open, holding.Holder(holders.USB), holding.Kept(holders.USB)) {
+			usbPromised = false
+			log.Print("holders: the USB is no longer promised to the USB VM: the computer drives all its devices")
+			usbvm.AuthorizeComputer()
+		}
+	}
+	// A session claimed again at the restart of osixia-atoll-agent is known
+	// within seconds: none before sessionGrace is not yet none.
+	settled := time.Now().Add(sessionGrace)
 	go func() {
 		for {
 			select {
@@ -1592,6 +1603,9 @@ func main() {
 			case <-sessionMoved:
 			}
 			open := sessions.Known()
+			if open {
+				settled = time.Time{}
+			}
 			if open && mode == holders.Session {
 				vms.wakeFirewall(ctx)
 			}
@@ -1608,6 +1622,9 @@ func main() {
 				if err := connectivity.setOn(ctx, open, vms.rules()); err != nil {
 					log.Printf("captive portal test of the computer: %v", err)
 				}
+			}
+			if open || !time.Now().Before(settled) {
+				freeUSB(open)
 			}
 			if !open {
 				otherOnScreen()
@@ -1631,22 +1648,6 @@ func main() {
 				log.Print("holders: no Osixia Atoll session: the computer gets its functions back")
 				holding.Reconcile(ctx)
 				moveSession()
-			}
-		}()
-	}
-	// The USB promised to its VM: if it does not hold the controllers
-	// after sessionGrace and some seconds, without an Osixia Atoll session,
-	// the VM failing or unable, the computer drives all its USB again.
-	if usbPromised {
-		go func() {
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(sessionGrace + 15*time.Second):
-			}
-			if holding.Holder(holders.USB) != holders.VM {
-				log.Print("holders: the USB VM did not take the USB: the computer drives all its devices")
-				usbvm.AuthorizeComputer()
 			}
 		}()
 	}

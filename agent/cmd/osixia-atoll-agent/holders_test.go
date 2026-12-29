@@ -146,3 +146,25 @@ func TestPartialGiveBackReportsBusy(t *testing.T) {
 		t.Fatalf("partial recovery: %v", result)
 	}
 }
+
+// Promised to its VM, the USB comes back whole only without a session, or
+// once it is no longer to go there.
+func TestUSBFreed(t *testing.T) {
+	for _, c := range []struct {
+		open   bool
+		holder holders.Holder
+		kept   bool
+		want   bool
+	}{
+		{true, holders.VM, true, false},
+		{true, holders.Computer, true, false},
+		{true, holders.Computer, false, true},
+		{false, holders.Computer, false, true},
+		// Closed, the VM not stopped: still its own.
+		{false, holders.VM, false, false},
+	} {
+		if got := usbFreed(c.open, c.holder, c.kept); got != c.want {
+			t.Errorf("%+v: %v", c, got)
+		}
+	}
+}

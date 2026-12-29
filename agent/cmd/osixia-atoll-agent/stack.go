@@ -211,7 +211,11 @@ func (s *stack) Apply(ctx context.Context, f holders.Function, to holders.Holder
 	case f == holders.USB && to == holders.VM:
 		return s.usbToVM(ctx)
 	case f == holders.USB:
-		return s.usbToComputer(ctx)
+		err := s.usbToComputer(ctx)
+		if err != nil {
+			log.Printf("holders: USB back to the computer: %v", err)
+		}
+		return err
 	case f == holders.Bluetooth && to == holders.VM:
 		return s.bluetoothToVM(ctx)
 	case f == holders.Bluetooth:
@@ -412,7 +416,9 @@ func vhci(ctx context.Context) {
 // USB devices, its keyboards and mice too, while the VM starts; the VM then
 // admits without a code those present, as at the start of osixia-atoll-agent, and
 // gives them back to the computer: unless the person confirms, with them,
-// everything comes back within 15 s (holders).
+// everything comes back (holders). A VM that does not answer in time keeps
+// them, starting again without end (holders.Failing): only a trial gives
+// them back.
 func (s *stack) usbToVM(ctx context.Context) error {
 	if s.usb != nil {
 		select {
@@ -439,12 +445,12 @@ func (s *stack) usbToVM(ctx context.Context) error {
 	if !s.iso {
 		vhci(ctx)
 	}
-	r := start(s.ctx, m)
+	m.InputsMeanwhile = !s.iso
+	s.usb = start(s.ctx, m)
 	if err := wait(ctx, func() bool { return m.DiagnosticState() == agentv1.DiagnosticState_DIAGNOSTIC_STATE_READY }); err != nil {
-		s.usb = r
-		return errors.Join(err, s.usbToComputer(context.WithoutCancel(ctx)))
+		log.Print("holders: the USB VM does not answer: it starts again, the computer keeps only its keyboards and mice")
+		return &holders.Failing{Err: err}
 	}
-	s.usb = r
 	log.Print("holders: the USB VM holds the USB controllers")
 	return nil
 }

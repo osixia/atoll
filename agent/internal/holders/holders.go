@@ -880,6 +880,24 @@ func (h *Holders) SessionOpen() bool {
 	return h.sessionOpen
 }
 
+// Failing is what the Applier answers when it gave a function to its VM,
+// which does not answer yet and starts again without end. A trial goes back
+// on it, as on any error; a holder confirmed or imposed stays the VM, the
+// computer never taking its function by itself (ARCHITECTURE.md 11.6.5,
+// « VM qui échoue »).
+type Failing struct{ Err error }
+
+func (f *Failing) Error() string { return f.Err.Error() }
+func (f *Failing) Unwrap() error { return f.Err }
+
+// Kept tells whether f is to stay with its VM now, by confirmation or by
+// the policy, on a computer that can run it, whether or not it answers.
+func (h *Holders) Kept(f Function) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.wanted(f) == VM && h.abilities(f).VM
+}
+
 var ErrIncomplete = errors.New("Cet ordinateur n’a pas pu reprendre toutes les fonctions demandées. Réessayez.")
 
 // GiveBack gives every function the computer can hold back to it, and keeps
@@ -959,7 +977,8 @@ func (h *Holders) reconcileAll(ctx context.Context) {
 }
 
 func (h *Holders) reconcile(ctx context.Context, f Function, to Holder) {
-	if err := h.apply.Apply(ctx, f, to); err != nil {
+	var failing *Failing
+	if err := h.apply.Apply(ctx, f, to); err != nil && !(to == VM && errors.As(err, &failing)) {
 		return
 	}
 	h.mu.Lock()
