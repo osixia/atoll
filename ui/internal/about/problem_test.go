@@ -20,6 +20,8 @@ func TestFirstProblem(t *testing.T) {
 		grave bool
 	}{
 		{"agent", with(fine, Component{ID: "osixia-atoll-agent", State: "unavailable"}, Component{ID: "usbvm", State: "unavailable"}), "broken", "osixia-atoll-agent", true},
+		{"blocked before what follows from it", with(Input{Airplane: true}, Component{ID: "fwvm", State: "unavailable", Fingerprint: "ab"}, Component{ID: "modules", State: "failed"}, Component{ID: "libvirt", State: "failed"}), "blocked", "", true},
+		{"agent before blocked", with(fine, Component{ID: "libvirt", State: "failed"}, Component{ID: "osixia-atoll-agent", State: "unavailable"}), "broken", "osixia-atoll-agent", true},
 		{"modules not locked", with(fine, Component{ID: "modules", State: "failed"}, Component{ID: "islets", State: "failed"}), "modules", "", true},
 		{"AppArmor off", with(fine, Component{ID: "apparmor", State: "failed"}, Component{ID: "islets", State: "failed"}), "apparmor", "", true},
 		{"journal in failure", with(fine, Component{ID: "journal", State: "failed"}), "journal", "", true},

@@ -8,7 +8,7 @@ import (
 )
 
 // Health is the state of a system VM, of the lock of the modules, of
-// AppArmor, of the journal or of the disk, as osixia-atoll-agent tells it in each
+// AppArmor, of libvirt, of the journal or of the disk, as osixia-atoll-agent tells it in each
 // response, for the anomaly of the bars (ARCHITECTURE.md 10.7): its
 // identifier, its state and the fingerprint of its image, empty without
 // one.
@@ -21,14 +21,15 @@ type Health struct {
 // healthOf keeps the states the agent gives, all or none: at most one of
 // each known system VM, on our ISO the lock of the modules not set
 // ("modules", ARCHITECTURE.md 6.0.1), and in an added session AppArmor off
-// ("apparmor", ARCHITECTURE.md 10), the journal that no longer writes
+// ("apparmor", ARCHITECTURE.md 10), libvirt that no longer answers
+// ("libvirt", ARCHITECTURE.md 10.7), the journal that no longer writes
 // ("journal", ARCHITECTURE.md 13.2), a sector refused by the authenticated
 // disk ("disk", ARCHITECTURE.md 6.0.1), files taken back by a return to the
 // version before ("state", ARCHITECTURE.md 13.3), each fingerprint a SHA-256 in lowercase
 // hexadecimal. Anything else, from an agent that does not keep the
 // contract, is no state, never a problem made up.
 func healthOf(in []*agentv1.DiagnosticComponent) []Health {
-	if len(in) > 8 {
+	if len(in) > 9 {
 		return nil
 	}
 	out := make([]Health, 0, len(in))
@@ -38,7 +39,7 @@ func healthOf(in []*agentv1.DiagnosticComponent) []Health {
 		}
 		switch c.Id {
 		case "usbvm", "vpnvm", "fwvm", "netvm":
-		case "modules", "apparmor", "journal", "disk", "state":
+		case "modules", "apparmor", "libvirt", "journal", "disk", "state":
 			if c.State != agentv1.DiagnosticState_DIAGNOSTIC_STATE_FAILED || c.Fingerprint != "" {
 				return nil
 			}

@@ -1679,6 +1679,10 @@ func main() {
 	call = withAppArmorOff(call, iso)
 	// The journal that no longer writes: an anomaly of the bars.
 	call = withJournalFailure(call, output.Failing)
+	// Libvirt that no longer answers: an anomaly of the bars.
+	libvirt := &sysvm.Frozen{Changed: stateChanges.bump}
+	go libvirt.Follow(ctx)
+	call = withLibvirtFrozen(call, libvirt.Now)
 	// Files of the state taken back by a return: an anomaly of the bars.
 	call = withStateReturned(call, returned, time.Now)
 	// On our ISO, the TPM lock left provisional at this start.

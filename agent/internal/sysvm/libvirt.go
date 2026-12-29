@@ -29,8 +29,17 @@ func Virsh(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {
 	return out, err
 }
 
-// RunVirsh preserves the exit status for callers that must not expose stderr.
+// RunVirsh preserves the exit status for callers that must not expose
+// stderr. Left without an answer, it has Frozen look at libvirt.
 func RunVirsh(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {
+	out, err := runVirsh(ctx, stdin, args...)
+	if errors.Is(err, context.DeadlineExceeded) {
+		noteUnanswered()
+	}
+	return out, err
+}
+
+func runVirsh(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {
 	if _, bounded := ctx.Deadline(); !bounded {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, VirshTime)

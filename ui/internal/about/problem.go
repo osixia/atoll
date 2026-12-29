@@ -5,6 +5,7 @@ package about
 // (ARCHITECTURE.md 10.7). Both read it from FirstProblem only.
 type Problem struct {
 	// Kind is broken (an element in failure or that does not answer),
+	// blocked (libvirt no longer answers, no VM starts nor stops),
 	// modules (the lock of the modules not set, on our ISO), apparmor
 	// (AppArmor off, in an added session),
 	// islets (refused by osixia-atoll-agent), missing (the network of the
@@ -79,7 +80,7 @@ func (p *Problem) Grave() bool { return p != nil && p.Bad }
 var names = map[string]string{"btvm": "Bluetooth"}
 
 // FirstProblem orders the problems as the page says them: the grave ones
-// first, so that a mere state never hides one, the protection of the
+// first, so that a mere state never hides one, the computer blocked, the protection of the
 // computer, then its network, its private networks, the settings of the
 // network of the person that do not read, its devices and its
 // sound, then almost no room left, an islet that does not answer, its
@@ -110,6 +111,12 @@ func FirstProblem(in Input) *Problem {
 	}
 	if p := broken("osixia-atoll-agent"); p != nil {
 		return p
+	}
+	// Libvirt no longer answers: every VM it keeps from starting follows
+	// from it, and only a restart helps (ARCHITECTURE.md 10.7, « Ordinateur
+	// bloqué »).
+	if c := find("libvirt"); c != nil && c.State == "failed" {
+		return &Problem{Kind: "blocked", Bad: true}
 	}
 	// On our ISO, the lock of the modules not set: any module may still be
 	// loaded until the restart (ARCHITECTURE.md 6.0.1).

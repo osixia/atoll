@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act } from 'react';
 import { render } from '@/test/dom';
+import { TooltipProvider } from '@/components/ui/tooltip';
 import { StateBanner } from '@/components/about';
 import { OsixiaAtollBar } from '@/components/osixia-atoll-bar';
 import { api, type AboutProblem, type AboutReport, type BarState, type State } from '@/bridge';
@@ -72,6 +73,23 @@ test('a device an islet did not get is named, with what to do', () => {
   const text = banner(state({kind: 'islet-device', component: 'islet-00000001', name: 'Travail', device: 'Clé bleue', bad: true}));
   assert.ok(text.includes('« Clé bleue » n’a pas pu être donné à Travail.'));
   assert.ok(text.includes('Débranchez ce périphérique, puis rebranchez-le.'));
+});
+
+test('a blocked computer says so, and restarts only once confirmed', () => {
+  const calls: unknown[] = [];
+  window.go = {desktop: {API: {Shutdown: async (...args: unknown[]) => { calls.push(args); }} as unknown as ReturnType<typeof api>}};
+  const view = render(<TooltipProvider><StateBanner state={state({kind: 'blocked', bad: true}, {environments: []})} report={report} failed={false} busy={false} run={async action => action()}/></TooltipProvider>);
+  const press = () => { const all = [...document.querySelectorAll('button')].filter(b => b.textContent === 'Redémarrer'); act(() => all[all.length - 1].click()); };
+  try {
+    const text = document.body.textContent ?? '';
+    assert.ok(text.includes('Cet ordinateur est bloqué et doit redémarrer.'));
+    assert.ok(text.includes('Enregistrez votre travail, puis redémarrez. Si cela recommence, demandez à l’administrateur.'));
+    press();
+    assert.deepEqual(calls, []);
+    assert.ok(document.body.textContent?.includes('Redémarrer cet ordinateur ?'));
+    press();
+    assert.deepEqual(calls, [[true, false]]);
+  } finally { view.unmount(); delete window.go; }
 });
 
 test('the lock of the modules not set asks for a restart', () => {

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Activity, Check, Mail, Phone, TriangleAlert, CircleAlert } from 'lucide-react';
+import { Activity, Check, Mail, Phone, RotateCcw, TriangleAlert, CircleAlert } from 'lucide-react';
 import { administrationShown } from '@/lib/admin';
 import { size } from '@/components/add-islet-dialog';
 import { setBy } from '@/lib/organization';
 import { api, type AboutComponent, type AboutReport, type AboutStatus, type Panel, type State } from '@/bridge';
 import { secureSummary } from '@/components/network-control';
 import { SettingsGroup, SettingsRow } from '@/components/settings-group';
+import { RestartDialog } from '@/components/restart-update';
 import { TileButton, tileClass } from '@/components/page-tile';
 import { Clock } from '@/components/clock';
 import { Button } from '@/components/ui/button';
@@ -32,7 +33,7 @@ const toneText = (tone?: 'bad' | 'warn') => tone === 'bad' ? 'text-destructive' 
 // helps, a button. Which problem comes first, and whether it is grave, is
 // osixia-atoll-ui's (state.problem, about.FirstProblem), the same as the
 // anomaly of the bars (ARCHITECTURE.md 10.7): here only its words.
-interface Problem { tone: 'bad' | 'warn'; text: string; advice: string; action?: {label: string; run(): Promise<void>; free?: boolean}; more?: {label: string; run(): Promise<void>} }
+interface Problem { tone: 'bad' | 'warn'; text: string; advice: string; action?: {label: string; run(): Promise<void>; free?: boolean}; restart?: boolean; more?: {label: string; run(): Promise<void>} }
 // Whom to turn to: the help desk of the organisation when it is known,
 // else the administrator of this computer.
 export const helpWords = (state: State) => state.organization?.support ? 'contactez votre assistance' : 'demandez à l’administrateur';
@@ -62,6 +63,9 @@ function firstProblem(state: State): Problem | null {
   const seeNetwork = {label: 'Voir le réseau', run: () => api().OpenMini('wifi')};
   switch (problem.kind) {
     case 'broken': return {tone, text: `${problem.name} ${problem.state === 'failed' ? 'ne fonctionne pas' : 'ne répond pas'}.`, advice: `Redémarrez cet ordinateur. Si cela recommence, ${help}.`};
+    // Libvirt no longer answers (ARCHITECTURE.md 10.7, « Ordinateur
+    // bloqué »): neither waiting nor trying again helps.
+    case 'blocked': return {tone, text: 'Cet ordinateur est bloqué et doit redémarrer.', advice: `Internet, les périphériques et les îlots peuvent ne plus marcher. Enregistrez votre travail, puis redémarrez. Si cela recommence, ${help}.`, restart: true};
     // On our ISO, the lock of the modules not set (ARCHITECTURE.md 6.0.1):
     // a restart sets it again.
     case 'modules': return {tone, text: 'La protection de cet ordinateur est réduite.', advice: `Redémarrez cet ordinateur. Si cela recommence, ${help}.`};
@@ -148,6 +152,7 @@ const discs = {fine: 'from-emerald-400 via-emerald-600 to-teal-700', warn: 'from
 // button opens them, beside those that help.
 export function StateBanner({state, report, failed, busy, run, navigate, className}: {state: State; report: AboutReport | null; failed: boolean; busy: boolean; run: Run; navigate?(panel: Panel): void; className?: string}) {
   const problem = firstProblem(state);
+  const [restarting, setRestarting] = useState(false);
   const support = state.organization?.support;
   const compact = !navigate;
   // An element whose state is not known is no problem of its own: the tile
@@ -172,12 +177,14 @@ export function StateBanner({state, report, failed, busy, run, navigate, classNa
     tone === 'bad' ? (compact ? 'from-destructive/15 to-destructive/5' : 'ring-1 ring-destructive/60 ring-inset')
       : tone === 'warn' ? (compact ? 'from-warning/15 to-warning/5' : 'ring-1 ring-warning/60 ring-inset') : 'from-emerald-500/12 to-emerald-500/3', className)}>
     {content}
-    {(problem?.action || problem?.more || navigate && report) && <div className={cn('flex flex-wrap gap-2', compact ? 'w-full justify-end' : 'mt-4 justify-center')}>
+    {(problem?.action || problem?.restart || problem?.more || navigate && report) && <div className={cn('flex flex-wrap gap-2', compact ? 'w-full justify-end' : 'mt-4 justify-center')}>
       {problem?.action && !compact && <Button size="sm" disabled={busy} onClick={() => void run(problem.action!.run)}>{problem.action.label}</Button>}
       {problem?.more && <Button variant="ghost" size="sm" onClick={() => void run(problem.more!.run)}>{problem.more.label}</Button>}
       {problem?.action && compact && <Button size="sm" disabled={busy} onClick={() => void run(problem.action!.run)}>{problem.action.label}</Button>}
+      {problem?.restart && <Button size="sm" disabled={busy} onClick={() => setRestarting(true)}><RotateCcw/>Redémarrer</Button>}
       {navigate && report && <Button variant="ghost" size="sm" onClick={() => navigate('details')}>Voir les détails</Button>}
     </div>}
+    {problem?.restart && <RestartDialog open={restarting} onOpenChange={setRestarting} state={state} busy={busy} run={run}/>}
   </section>;
 }
 
