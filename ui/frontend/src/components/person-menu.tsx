@@ -65,8 +65,8 @@ export function PersonMenu({state, busy, run, person}: {state: State; busy: bool
     <Popover open={menu} onOpenChange={setMenu}>
       <PopoverTrigger asChild>
         <Button variant="ghost" aria-label={on ? `${person}, mode administrateur ouvert` : person}
-          className={cn(headerPerson, 'min-w-0 shrink-[2] gap-1.5 text-base font-normal', on ? 'bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground' : 'bg-foreground/6 text-muted-foreground hover:bg-foreground/10')}>
-          {on && <UserCog/>}<span className="truncate">{person}</span><ChevronDown className="opacity-70"/>
+          className={cn(headerPerson, 'min-w-0 shrink-[2] gap-1.5 text-base font-normal', on ? 'bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground' : '-ml-2 text-muted-foreground hover:bg-foreground/8 data-[state=open]:bg-foreground/8 dark:hover:bg-foreground/8')}>
+          {on && <UserCog/>}<span className="truncate">{person}</span><ChevronDown strokeWidth={1.5} className="opacity-60"/>
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="grid w-80 gap-1 rounded-3xl border-foreground/10 bg-background p-2 shadow-2xl shadow-black/40">
