@@ -19,10 +19,20 @@ let generation = 0;
 let animating = false;
 // A height asked meanwhile, sent once the frame reached the new one.
 let queued: {height: number; fit: Fit} | null = null;
+// The frame keeps the height of its view under a menu (holdMiniFrame).
+let held = false;
 
 type Fit = (height: number) => Promise<number | void>;
 
-export function setMiniFrame(element: HTMLElement | null) { frame = element; }
+// React gives the element of the frame to the full window: leaving, it keeps
+// none of the height set here, or that window would be cut at it.
+export function setMiniFrame(element: HTMLElement | null) {
+  if (!element && frame) {
+    frame.style.height = '';
+    held = false;
+  }
+  frame = element;
+}
 
 function still() { return matchMedia('(prefers-reduced-motion: reduce)').matches; }
 
@@ -46,7 +56,6 @@ export function enterMiniContent(content: HTMLElement | null) {
 // Under a menu that overflows the view, the window is taller than it: the
 // frame keeps the height of the view, the rest of the window transparent,
 // until the menu closes and the window has shrunk back.
-let held = false;
 export function holdMiniFrame(view: number, overflows: boolean) {
   if (!frame || from || animating) { held = false; return; }
   const height = Math.max(view, minHeight);
