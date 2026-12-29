@@ -11,14 +11,13 @@ import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbP
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Brand } from '@/components/brand';
-import { Separator } from '@/components/ui/separator';
 import { usePersonName } from '@/lib/account-name';
 import { headerLeave } from '@/components/header-buttons';
 
 
 // The full interface takes its screen under the bar, the other screens and
 // the bars veiled: its header closes it, as does Escape outside a dialog.
-// Osixia Atoll, or the organisation, and the person on the left; the three tabs in the
+// Osixia Atoll, or the organisation, on the left, its menu that of the person; the three tabs in the
 // middle, always in the same place; on the right, the reduced protection
 // a reminder of the bars, the accessibility and
 // closing, as « Éteindre » on the screen of the start; nothing
@@ -30,9 +29,6 @@ export function SiteHeader({panel, navigate, state, busy, run}: {
 }) {
   const close = () => void api().Close().catch(() => {});
   const name = usePersonName(state ?? null);
-  // The first person of our ISO has no name until the administrator gives
-  // one: without this button, nothing would lead to the administrator mode.
-  const person = name || (state?.personsAddable && (state.admin?.available || state.vault?.exists) ? 'Mon compte' : '');
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('[role="dialog"], [role="alertdialog"]')) close();
@@ -42,16 +38,10 @@ export function SiteHeader({panel, navigate, state, busy, run}: {
   }, []);
   // Positioned, it shows above the waves, which cover the page behind it.
   return <header className="relative z-10 grid h-18 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-4 px-8">
-    {/* The brand, then, as the bar after the organisation, the person
-        whose space is open: the brand a mark, the tabs leading to the
-        pages; the name its menu, the administrator mode and the code of
-        unlocking (PersonMenu), « Mon compte » without a name. */}
-    <div className="flex min-w-0 items-center gap-3">
-      <div className="flex min-w-0 shrink"><Brand organization={state?.organization}/></div>
-      {person && <>
-        <Separator orientation="vertical" className="data-[orientation=vertical]:h-6"/>
-        {state ? <PersonMenu state={state} busy={busy} run={run} person={person}/> : <span className="min-w-0 shrink-[2] truncate text-base text-muted-foreground">{person}</span>}
-      </>}
+    {/* The brand, whose menu is the person's: their name, the administrator
+        mode and « Mon espace » (PersonMenu). */}
+    <div className="flex min-w-0 items-center">
+      {state ? <PersonMenu state={state} busy={busy} run={run} person={name} navigate={navigate}/> : <Brand/>}
     </div>
     {/* A click opens the first page of the tab, even from one of its own. */}
     <Tabs value={tabOf(panel)}>

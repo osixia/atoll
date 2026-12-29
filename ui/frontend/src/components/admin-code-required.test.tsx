@@ -38,9 +38,9 @@ test('a code required and none chosen, the administrator mode is closed and its 
   assert.equal(administrationShown({admin: closed, adminShown: true} as State), false);
   const calls: unknown[][] = [];
   fake(calls);
-  const view = render(<TooltipProvider><PersonMenu state={{admin: closed} as State} busy={false} run={run} person="Lucie"/></TooltipProvider>);
+  const view = render(<TooltipProvider><PersonMenu state={{admin: closed} as State} busy={false} run={run} person="Lucie" navigate={() => {}}/></TooltipProvider>);
   try {
-    act(() => button('Lucie').click());
+    act(() => button('Osixia Atoll').click());
     assert.ok(text().includes(required));
     assert.equal(toggle().getAttribute('aria-checked'), 'false');
     act(() => toggle().click());
@@ -64,7 +64,7 @@ test('a code required and none chosen, the administrator mode is closed and its 
 
 test('the mode without code closing as a code is now required, choosing it is asked at once', () => {
   fake([]);
-  const page = (a: AdminState, shown: boolean) => <TooltipProvider><PersonMenu state={{admin: a, adminShown: shown} as State} busy={false} run={run} person="Lucie"/></TooltipProvider>;
+  const page = (a: AdminState, shown: boolean) => <TooltipProvider><PersonMenu state={{admin: a, adminShown: shown} as State} busy={false} run={run} person="Lucie" navigate={() => {}}/></TooltipProvider>;
   const view = render(page(admin({}), true));
   try {
     assert.ok(!text().includes('Choisir un code administrateur'));
@@ -79,9 +79,9 @@ test('the mode without code closing as a code is now required, choosing it is as
 
 test('required by the MDM, the person menu says it is the organisation', () => {
   fake([]);
-  const view = render(<TooltipProvider><PersonMenu state={{admin: admin({open: false, codeRequired: true}), locked: {adminCodeRequired: 'all'}} as unknown as State} busy={false} run={run} person="Lucie"/></TooltipProvider>);
+  const view = render(<TooltipProvider><PersonMenu state={{admin: admin({open: false, codeRequired: true}), locked: {adminCodeRequired: 'all'}} as unknown as State} busy={false} run={run} person="Lucie" navigate={() => {}}/></TooltipProvider>);
   try {
-    act(() => button('Lucie').click());
+    act(() => button('Osixia Atoll').click());
     assert.ok(text().includes(requiredByMDM));
   } finally {
     view.unmount();

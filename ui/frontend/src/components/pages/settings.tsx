@@ -1,50 +1,110 @@
-import { ChevronRight, SlidersHorizontal } from 'lucide-react';
-import type { Panel, State } from '@/bridge';
-import { PendingUpdates } from '@/components/pages/updates';
-import { SettingsSection } from '@/components/settings-group';
-import { Button } from '@/components/ui/button';
+import type { ReactNode } from 'react';
+import { Info, Lock, RotateCcw, TriangleAlert } from 'lucide-react';
+import { asksKeyboard, waitingNow, type Panel, type State } from '@/bridge';
+import { updatesNotice } from '@/components/pages/updates';
+import { PersonDisc } from '@/components/person-menu';
 import { pageIcons } from '@/components/page-icons';
-import { IconCard } from '@/components/icon-card';
+import { GradientIcon } from '@/components/icon-card';
+import { usePersonName } from '@/lib/account-name';
+import { administrationShown } from '@/lib/admin';
+import { cn } from '@/lib/utils';
 import { volumeIcon } from '@/lib/volume';
 import { titles } from '@/navigation';
 
-// What each page of the settings holds, in a few everyday words.
-const contents: [Panel, string][] = [
-  ['sound', 'Haut-parleurs, micro et volume'],
-  ['network', 'Wi-Fi, câble, Internet et réseaux privés'],
-  ['screen', 'Luminosité, extinction, mode nuit et disposition des écrans'],
-  ['devices', 'Clés USB, Bluetooth et caméra'],
-  ['input', 'Disposition du clavier et souris'],
-  ['energy', 'Batterie et profil d’énergie'],
-];
+// What a page has for the person to do, on its tile: a warning, a restart
+// the updates ask, or something that merely waits (info).
+interface Notice { text: string; kind: 'warning' | 'restart' | 'info' }
 
-type Run = (action: () => Promise<void>, options?: {free?: boolean}) => Promise<void>;
+// Nothing when all is well: where things stand is in the bar and in the
+// Control centre, a tile that speaks is one to open.
+export function pageNotice(state: State, panel: Panel): Notice | undefined {
+  switch (panel) {
+    case 'network': {
+      if (!state.networks.some(n => n.active) && !state.ethernet.some(e => e.connected)) return undefined;
+      if (state.internet === 'portal') return {text: 'Page de connexion à remplir', kind: 'warning'};
+      return state.internet === 'limited' || state.internet === 'ipv6Only' ? {text: 'Pas d’Internet', kind: 'warning'} : undefined;
+    }
+    case 'energy': {
+      const battery = state.power.battery;
+      return battery?.measured && battery.low && !battery.onMains ? {text: 'Batterie faible', kind: 'warning'} : undefined;
+    }
+    case 'devices': {
+      const waiting = state.devices.filter(d => waitingNow(d, state.environments));
+      if (!waiting.length) return undefined;
+      return {text: waiting.length > 1 ? `${waiting.length} en attente` : asksKeyboard(waiting[0]) ? 'Un clavier attend' : 'Un périphérique attend', kind: 'warning'};
+    }
+    case 'updates': {
+      const {text, alert, waits} = updatesNotice(state);
+      return alert ? {text, kind: alert} : waits ? {text, kind: 'info'} : undefined;
+    }
+    default: return undefined;
+  }
+}
 
-// This computer: its updates first, what waits and their detail one click
-// away; then every setting of the computer, as the Control centre opens it;
-// what one sets once, the advanced settings, the administration among them
-// while the administrator mode is open, by a discreet button beside their
-// title. Each card carries large in its
-// background, bottom right, a little cut by its edge, lightly violet, the
-// icon of its page, which plays its cartoon (styles.css) when the card is
-// hovered or focused.
-export function SettingsPage({state, busy, run, navigate}: {state: State; busy: boolean; run: Run; navigate(panel: Panel): void}) {
-  return <div className="grid gap-8">
-    <SettingsSection title="Mises à jour" bare
-      action={<Button variant="ghost" size="sm" onClick={() => navigate('updates')}>Voir le détail<ChevronRight/></Button>}>
-      <PendingUpdates state={state} busy={busy} run={run}/>
-    </SettingsSection>
-    <SettingsSection title="Réglages" bare action={
-      <Button variant="ghost" size="sm" onClick={() => navigate('protection')}><SlidersHorizontal/>Paramètres avancés</Button>}>
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {contents.map(([panel, description]) => {
-          const Icon = panel === 'sound' ? volumeIcon(state.audio.volume, state.audio.muted) : pageIcons[panel];
-          return <button key={panel} type="button" data-icon-motion={panel} onClick={() => navigate(panel)}
-            className="group rounded-xl text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
-            <IconCard gradient icon={Icon} title={titles[panel]} className="transition-colors group-hover:border-primary group-focus-visible:border-primary">{description}</IconCard>
-          </button>;
-        })}
-      </div>
-    </SettingsSection>
+const noticeIcons = {warning: TriangleAlert, restart: RotateCcw, info: Info};
+
+// A tile, on the light layer of the groups of rows of the pages, that opens
+// its page; its edge is coloured when the page has something to do: orange when
+// something is wrong, violet for what is usual, as updates to download.
+function TileButton({panel, motion = panel, notice, className, navigate, children}: {
+  panel: Panel; motion?: string; notice?: Notice; className?: string; navigate(panel: Panel): void; children: ReactNode;
+}) {
+  return <button type="button" data-icon-motion={motion} onClick={() => navigate(panel)}
+    className={cn('relative isolate flex min-w-0 flex-col overflow-hidden rounded-3xl bg-foreground/[0.045] p-5 text-left transition-colors outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset',
+      notice && 'ring-1 ring-inset', notice && (notice.kind === 'warning' ? 'ring-amber-500/60' : 'ring-primary'), className)}>
+    {children}
+  </button>;
+}
+
+// What a page holds, in a few everyday words, and large in the background,
+// bottom right, a little cut by the edge, its icon, which plays its cartoon
+// (styles.css) when the tile is hovered or focused; fainter under a notice,
+// which may run over it. That of the updates is less cut, its check being in
+// the corner.
+function Tile({state, panel, motion, title = titles[panel], className, navigate, children}: {
+  state: State; panel: Panel; motion?: string; title?: string; className?: string; navigate(panel: Panel): void; children: ReactNode;
+}) {
+  const notice = pageNotice(state, panel);
+  const icon = panel === 'sound' ? volumeIcon(state.audio.volume, state.audio.muted) : pageIcons[panel];
+  const NoticeIcon = notice && noticeIcons[notice.kind];
+  return <TileButton panel={panel} motion={motion} notice={notice} className={className} navigate={navigate}>
+    {icon && <span aria-hidden="true" className={cn('pointer-events-none absolute -z-10', panel === 'updates' ? '-right-1 -bottom-1' : '-right-3 -bottom-4', notice ? 'opacity-20' : 'opacity-40 dark:opacity-45')}><GradientIcon icon={icon} className="size-28"/></span>}
+    <span className="text-lg font-semibold tracking-tight">{title}</span>
+    <span className="mt-1 max-w-72 text-sm text-pretty text-muted-foreground">{children}</span>
+    {notice && NoticeIcon && <span className="mt-auto flex items-center gap-1.5 pt-3 text-sm font-medium">
+      <NoticeIcon aria-hidden="true" className={cn('size-4 shrink-0', notice.kind === 'warning' ? 'text-amber-600 dark:text-amber-400' : 'text-primary dark:text-violet-400')}/>{notice.text}
+    </span>}
+  </TileButton>;
+}
+
+// This computer, in tiles that say what their page holds, and speak up only
+// when it has something to do (pageNotice). The person's space is the large
+// one, their disc without their name, which shows only in the menu
+// (PersonMenu).
+export function SettingsPage({state, navigate}: {state: State; navigate(panel: Panel): void}) {
+  const name = usePersonName(state);
+  const shared = state.environments.length > 1, administration = administrationShown(state);
+  const tile = {state, navigate};
+  return <div className="grid auto-rows-[minmax(9.75rem,auto)] gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    <TileButton panel="space" navigate={navigate} className="items-center justify-center text-center sm:row-span-2">
+      {/* Hovered, the disc turns over as a coin, shows a padlock that closes,
+          then their initial again (styles.css). */}
+      <span aria-hidden="true" className="relative mb-5 flex">
+        <PersonDisc state={state} name={name} className="osixia-atoll-coin-front size-24 text-4xl"/>
+        <PersonDisc state={state} name={name} className="osixia-atoll-coin-back absolute inset-0 size-24"><Lock className="size-10 overflow-visible"/></PersonDisc>
+      </span>
+      <span className="text-xl font-semibold tracking-tight">{titles.space}</span>
+      <span className="mt-1 text-sm text-balance text-muted-foreground">Code de déverrouillage, verrouillage et apparence</span>
+    </TileButton>
+    <Tile {...tile} panel="network" className="lg:col-span-2">Wi-Fi, câble, Internet et réseaux privés</Tile>
+    <Tile {...tile} panel="energy">Batterie, économies et extinction de l’écran</Tile>
+    <Tile {...tile} panel="sound">Haut-parleurs, micro et volume</Tile>
+    <Tile {...tile} panel="screen">Luminosité, mode nuit et disposition</Tile>
+    <Tile {...tile} panel="devices">Clés USB, Bluetooth et caméra</Tile>
+    <Tile {...tile} panel="updates">Osixia Atoll et vos îlots</Tile>
+    <Tile {...tile} panel="input" className="lg:col-span-2">Disposition du clavier, souris et pavé tactile</Tile>
+    <Tile {...tile} panel="protection" motion="advanced" title="Paramètres avancés">
+      {shared && administration ? 'Protection, partages et administration' : shared ? 'Protection et partages' : administration ? 'Protection et administration' : 'Protection'}
+    </Tile>
   </div>;
 }

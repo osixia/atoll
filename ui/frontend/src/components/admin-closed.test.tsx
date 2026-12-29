@@ -60,12 +60,12 @@ test('the administration closed, the menu says who closed it and nothing opens',
     assert.equal(administrationShown(state(a, {adminShown: true} as Partial<State>)), false);
     let done = 0;
     const Reserved = () => { const reserved = useReserved(state(a)); return <><button onClick={() => reserved.guard(() => { done++; })}>Agir</button>{reserved.dialog}</>; };
-    const view = show(<><PersonMenu state={state(a)} busy={false} run={async action => action()} person="Lucie"/><Reserved/></>);
+    const view = show(<><PersonMenu state={state(a)} busy={false} run={async action => action()} person="Lucie" navigate={() => {}}/><Reserved/></>);
     try {
       await click('Agir');
       assert.equal(done, 0);
       assert.equal(document.querySelector('[role="dialog"]'), null);
-      await click('Lucie');
+      await click('Osixia Atoll');
       assert.match(text(), /fermée par votre organisation/);
       assert.equal(document.querySelector<HTMLButtonElement>('[role="switch"]')?.disabled, true);
     } finally { view.unmount(); }
@@ -79,12 +79,12 @@ test('the administrator code not received yet, the menu says so and nothing open
   assert.equal(administrationShown(state(a, {adminShown: true} as Partial<State>)), false);
   let done = 0;
   const Reserved = () => { const reserved = useReserved(state(a)); return <><button onClick={() => reserved.guard(() => { done++; })}>Agir</button>{reserved.dialog}</>; };
-  const view = show(<><PersonMenu state={state(a)} busy={false} run={async action => action()} person="Lucie"/><Reserved/></>);
+  const view = show(<><PersonMenu state={state(a)} busy={false} run={async action => action()} person="Lucie" navigate={() => {}}/><Reserved/></>);
   try {
     await click('Agir');
     assert.equal(done, 0);
     assert.equal(document.querySelector('[role="dialog"]'), null);
-    await click('Lucie');
+    await click('Osixia Atoll');
     assert.match(text(), /quand votre organisation aura reçu son code administrateur/);
     assert.equal(document.querySelector<HTMLButtonElement>('[role="switch"]')?.disabled, true);
   } finally { view.unmount(); }

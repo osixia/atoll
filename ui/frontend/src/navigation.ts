@@ -3,19 +3,19 @@ import { isIsletResourcesPanel, isletOfResources, isIsletSettingsPanel, isletOfS
 // An islet added from a file has its own name, which the page passes on.
 export const titles: Record<string, string> = {
   home: 'Mes îlots', settings: 'Cet ordinateur', sound: 'Son',
-  sharing: 'Paramètres avancés', network: 'Réseau', energy: 'Énergie', screen: 'Écran', devices: 'Périphériques', input: 'Clavier et souris', protection: 'Paramètres avancés', appearance: 'Paramètres avancés', updates: 'Mises à jour', organization: 'Paramètres avancés', computer: 'Paramètres avancés', persons: 'Paramètres avancés', transfer: 'Paramètres avancés', administration: 'Paramètres avancés',
+  sharing: 'Paramètres avancés', network: 'Réseau', energy: 'Énergie', screen: 'Écran', devices: 'Périphériques', input: 'Clavier et souris', protection: 'Paramètres avancés', space: 'Mon espace', updates: 'Mises à jour', organization: 'Paramètres avancés', computer: 'Paramètres avancés', persons: 'Paramètres avancés', transfer: 'Paramètres avancés', administration: 'Paramètres avancés',
   debian: 'Debian', ubuntu: 'Ubuntu', windows: 'Windows', internet: 'Internet', about: 'À propos',
 };
 
 // The tabs of the advanced settings, each its own panel, one page.
-export const advancedPanels: Panel[] = ['protection', 'sharing', 'appearance'];
+export const advancedPanels: Panel[] = ['protection', 'sharing'];
 
 // The tabs of the administration, in the same page, while the administrator
 // mode is open.
 export const administrationPanels: Panel[] = ['persons', 'computer', 'organization', 'transfer', 'administration'];
 
 // The pages the page « Cet ordinateur » gathers.
-const settings: Panel[] = ['sound', 'network', 'screen', 'devices', 'input', 'energy', 'updates', 'sharing', 'protection', 'appearance', 'organization', 'computer', 'persons', 'transfer', 'administration'];
+const settings: Panel[] = ['space', 'updates', 'sound', 'network', 'screen', 'devices', 'input', 'energy', 'sharing', 'protection', 'organization', 'computer', 'persons', 'transfer', 'administration'];
 
 // The three tabs of the full interface, each the first page of its own: the
 // islets, this computer, « À propos ».

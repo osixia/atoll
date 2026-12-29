@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Battery as BatteryIcon, Bluetooth, Camera, Clipboard, ClipboardCopy, ClipboardPaste, Plane, Power, RotateCcw, TriangleAlert, UserCog, CameraOff, ChevronDown, Download, EthernetPort, FileUp, Globe, Mic, MicOff, Usb, VolumeX, Wifi, WifiHigh, WifiLow, WifiOff, WifiZero, Zap } from 'lucide-react';
+import { Battery as BatteryIcon, Bluetooth, Camera, Clipboard, ClipboardCopy, ClipboardPaste, Plane, Power, RotateCcw, TriangleAlert, UserCog, CameraOff, ChevronDown, EthernetPort, FileUp, Globe, Mic, MicOff, PackageCheck, Usb, VolumeX, Wifi, WifiHigh, WifiLow, WifiOff, WifiZero, Zap } from 'lucide-react';
 import { OsixiaAtollLogo } from '@/components/osixia-atoll-logo';
 import { api, barApi, onBar, onBarWake, type State, type BarEnvironment, type BarIndicators, type BarInfo, type BarLink, type BarSnapshot, type BarState, type BarTarget } from '@/bridge';
 import { TunnelShield, type ShieldState } from '@/components/network-control';
@@ -212,7 +212,7 @@ function labels(indicators: BarIndicators) {
 function signInLabel(kind: 'cable' | 'wifi') {
   return <Label key="portal" label="Se connecter au réseau" target={kind} icon={kind === 'cable' ? <EthernetPort className={smallIcon}/> : <Wifi className={smallIcon}/>}>Se connecter au réseau</Label>;
 }
-const reminderLabel = <Label key="updates" label="Mises à jour bientôt" target="updates" icon={<Download className={smallIcon}/>}>Mises à jour bientôt</Label>;
+const reminderLabel = <Label key="updates" label="Mises à jour bientôt" target="updates" icon={<PackageCheck className={smallIcon}/>}>Mises à jour bientôt</Label>;
 // The restart an update ready asks for, the last day then past its delay.
 const restartLabel = (needed: boolean) => needed
   ? <Label key="restart" label="Redémarrage nécessaire · une mise à jour attend" target="updates" icon={<RotateCcw className={smallIcon}/>}>Redémarrage nécessaire</Label>
@@ -386,7 +386,7 @@ function statusItems(indicators: BarIndicators, state: BarState): ReactNode[] {
     // A reduced protection next: a risk, before a mode the person opened.
     state.reducedProtection && <Indicator key="protection" label="Protection réduite · voir pourquoi" target="protection" className="px-1 has-[>svg]:px-1"><TriangleAlert className="size-4 text-amber-600 dark:text-amber-400"/></Indicator>,
     (!!state.adminUntil || state.adminShown) && <AdminIndicator key="admin" until={state.adminUntil ?? 0}/>,
-    state.updateNotice === 'available' && <Indicator key="updates" label="Mises à jour disponibles" target="updates" className="px-1 has-[>svg]:px-1"><Download className="size-4"/></Indicator>,
+    state.updateNotice === 'available' && <Indicator key="updates" label="Mises à jour disponibles" target="updates" className="px-1 has-[>svg]:px-1"><PackageCheck className="size-4"/></Indicator>,
     state.updateNotice === 'ready' && <Indicator key="updates" label="Mise à jour prête · redémarrez pour l’installer" target="updates" className="px-1 has-[>svg]:px-1"><RotateCcw className="size-4"/></Indicator>,
   ].filter(Boolean);
   const actions = [

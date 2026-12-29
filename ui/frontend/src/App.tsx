@@ -36,6 +36,7 @@ import { AdvancedPage } from './components/pages/advanced';
 import { KeyRequiredPrompt } from './components/pages/protection';
 import { UpdatesPage, UpdateSearch } from './components/pages/updates';
 import { SettingsPage } from './components/pages/settings';
+import { SpacePage } from './components/pages/space';
 import { SoundPage } from './components/pages/sound';
 import { NetworkPage } from './components/pages/network';
 import { EnergyPage } from './components/pages/energy';
@@ -432,14 +433,15 @@ export default function App() {
   if (state) {
     switch (panel) {
       case 'home': page = <HomePage state={state} busy={busy} run={run} navigate={navigate}/>; break;
-      case 'settings': page = <SettingsPage state={state} busy={busy} run={run} navigate={navigate}/>; break;
+      case 'settings': page = <SettingsPage state={state} navigate={navigate}/>; break;
+      case 'space': page = <SpacePage state={state} busy={busy} run={run}/>; break;
       case 'sound': page = <SoundPage state={state} busy={busy} run={run} onEditing={onEditing}/>; break;
       case 'network': page = <NetworkPage state={state} busy={busy} run={run}/>; break;
       case 'energy': page = <EnergyPage state={state} busy={busy} run={run}/>; break;
       case 'screen': page = <ScreenPage state={state} busy={busy} run={run}/>; break;
       case 'devices': page = <DevicesPage state={state} busy={busy} run={run} showRules={deviceRules}/>; break;
       case 'updates': page = <UpdatesPage state={state} busy={busy} run={run}/>; break;
-      case 'protection': case 'sharing': case 'appearance':
+      case 'protection': case 'sharing':
       case 'organization': case 'computer': case 'persons': case 'transfer': case 'administration': page = <AdvancedPage panel={panel} state={state} busy={busy} run={run} navigate={navigate}/>; break;
       case 'input': page = <InputPage state={state} busy={busy} run={run}/>; break;
       case 'about': page = state && <AboutPage state={state} busy={busy} run={run} navigate={navigate}/>; break;

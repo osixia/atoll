@@ -1,5 +1,5 @@
-import { Cable, Download, Keyboard, LifeBuoy, Monitor, Network, SlidersHorizontal, UserCog, Zap, type LucideIcon } from 'lucide-react';
-import { SettingsGear } from '@/components/settings-icon';
+import { Cable, CircleUser, Keyboard, LifeBuoy, Monitor, Network, PackageCheck, UserCog, Zap, type LucideIcon } from 'lucide-react';
+import { SettingsGear, SettingsSliders } from '@/components/settings-icon';
 import { OsixiaAtollLogo } from '@/components/osixia-atoll-logo';
 import type { Panel } from '@/bridge';
 import { environmentIcons } from '@/lib/environment-icons';
@@ -10,8 +10,8 @@ export const pageIcons: Partial<Record<Panel, LucideIcon>> = {
   ...environmentIcons,
   home: OsixiaAtollLogo, settings: SettingsGear,
   network: Network, screen: Monitor,
-  devices: Cable, sharing: SlidersHorizontal, input: Keyboard,
-  energy: Zap, protection: SlidersHorizontal, appearance: SlidersHorizontal, updates: Download,
+  devices: Cable, sharing: SettingsSliders, input: Keyboard,
+  energy: Zap, protection: SettingsSliders, space: CircleUser, updates: PackageCheck,
   organization: UserCog, computer: UserCog, persons: UserCog, administration: UserCog,
   about: LifeBuoy,
 };

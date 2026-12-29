@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act } from 'react';
 import { render } from '@/test/dom';
-import { ChangeSecret, DockSettings, FirmwareSection, KeyRequiredPrompt, SpaceSection } from '@/components/pages/protection';
+import { ChangeSecret, DockSettings, FirmwareSection, KeyRequiredPrompt, SpaceSection, CodeRulesSection } from '@/components/pages/protection';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { api, type Firmware, type State } from '@/bridge';
 
@@ -63,7 +63,7 @@ test('the organization can lock either minimum independently for the administrat
       vault: {available: true, exists: true},
       codeRules: {pinMin: 6, codeMin: 12, pinChoices: [4, 6, 8], codeChoices: [8, 12, 16]},
     } as unknown as State;
-    return <TooltipProvider><SpaceSection state={state} busy={false} run={async action => action()}/></TooltipProvider>;
+    return <TooltipProvider><CodeRulesSection state={state} busy={false} run={async action => action()}/></TooltipProvider>;
   };
   const view = render(panel(true, {pinMin: 'all', codeMin: 'person'}));
   const select = (kind: string) => document.querySelector<HTMLButtonElement>('#code-min-' + kind);
@@ -91,7 +91,7 @@ test('only an organization lock for everyone disables the security key rule', ()
       vault: {available: true, exists: true}, devices: [],
       codeRules: {pinMin: 6, codeMin: 12, pinChoices: [6], codeChoices: [12], securityKey: required},
     } as unknown as State;
-    return <TooltipProvider><SpaceSection state={state} busy={false} run={async action => action()}/></TooltipProvider>;
+    return <TooltipProvider><CodeRulesSection state={state} busy={false} run={async action => action()}/></TooltipProvider>;
   };
   const view = render(panel());
   const toggle = () => document.querySelector<HTMLButtonElement>('#security-key-required')!;

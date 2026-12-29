@@ -461,7 +461,7 @@ function OrganizationBackgroundSection({state, busy, run}: {state: State; busy: 
       {choosing && !reading && <Button type="button" variant="ghost" size="sm" className="w-fit" onClick={() => { setChoosing(false); setFile(null); }}>Annuler</Button>}
     </SettingsRow>
     {error && <SettingsRow description={<span role="alert" className="text-destructive">{error}</span>}/>}
-    <SettingsRow title="Chacun peut mettre le sien" htmlFor="own-backgrounds" whole description={lockedDescription(state, 'backgroundFixed', 'Dans Apparence. Sinon, celui-ci est le même pour tout le monde.')}>
+    <SettingsRow title="Chacun peut mettre le sien" htmlFor="own-backgrounds" whole description={lockedDescription(state, 'backgroundFixed', 'Dans « Mon espace ». Sinon, celui-ci est le même pour tout le monde.')}>
       <Switch id="own-backgrounds" checked={now.own} disabled={busy || lockedForAll(state, 'backgroundFixed')} onCheckedChange={on => void run(() => api().SetOwnBackgrounds(on))}/>
     </SettingsRow>
   </SettingsSection>;

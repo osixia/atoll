@@ -36,6 +36,27 @@ export function UpdateSearch({state, busy, run}: Props) {
 
 export const daysLabel = (days: number) => days === 0 ? 'Jamais' : days === 1 ? '1 jour' : `${days} jours`;
 
+// What the updates ask of the person, in a few words, the most pressing
+// first: work about to be erased, a restart, a failure, then what waits
+// (waits: something the person may download).
+export function updatesNotice(state: State): {text: string; alert?: 'warning' | 'restart'; waits?: boolean} {
+  const system = state.systemUpdate;
+  const updates = state.isletUpdates;
+  const used = updates?.used ?? [];
+  if (used.some(u => u.renewImposed)) return {text: 'Îlot bientôt remis à neuf', alert: 'warning'};
+  if (system?.restartNeeded) return {text: 'Redémarrer pour mettre à jour', alert: 'restart'};
+  if (system?.error || updates?.error || system?.failed) return {text: 'Problème de mise à jour', alert: 'warning'};
+  if (system?.returning) return {text: 'Redémarrer pour changer de version', alert: 'restart'};
+  if (system?.ready || system?.prepared) return {text: 'Redémarrer pour mettre à jour', alert: 'restart'};
+  if (system?.downloading || updates?.downloading) return {text: 'Téléchargement en cours…'};
+  // An islet worked in counts while the person may still renew it.
+  const waiting = (updates?.updates ?? []).length + Number(!!system?.version)
+    + used.filter(u => !state.isletChangesRefused && !state.resetRefused?.includes(u.id)).length;
+  if (waiting) return {text: `${count(waiting)} ${waiting === 1 ? 'disponible' : 'disponibles'}`, waits: true};
+  if (system?.checking || updates?.checking) return {text: 'Recherche des mises à jour…'};
+  return {text: updates?.checked || system?.checkedAt ? 'Aucune mise à jour trouvée' : 'Vérification en attente'};
+}
+
 // The summary and the detail share one decision for all pending downloads.
 export function PendingUpdates({state, busy, run, detail = false}: Props & {detail?: boolean}) {
   const updates = state.isletUpdates;

@@ -9,23 +9,29 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 
 // The one person of a computer installed with our ISO, never named, still
 // reaches the administrator mode, which alone gives a name.
-test('without a name, the menu of the person is « Mon compte »', async () => {
+test('the name of the person shows only in the menu of the brand', async () => {
   window.go = {desktop: {API: new Proxy({}, {get: () => async () => undefined}) as unknown as ReturnType<typeof api>}};
-  const state = (name: string) => ({
+  const state = (name: string, more: Partial<State> = {}) => ({
     admin: {available: true, protected: true, open: false, until: 0, retryAfter: 0}, devices: [], environments: [], environmentColors: {},
-    personsAddable: true, persons: [{id: '5f0c1a2b3d4e6f70', name, open: true, admitted: true}],
+    personsAddable: true, persons: [{id: '5f0c1a2b3d4e6f70', name, open: true, admitted: true}], ...more,
   }) as unknown as State;
-  const header = (name: string) => <TooltipProvider><SiteHeader panel="home" navigate={() => {}} state={state(name)} busy={false} run={action => action()}/></TooltipProvider>;
-  const button = (label: string) => [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === label);
-  const unnamed = render(header(''));
+  const header = (s: State) => <TooltipProvider><SiteHeader panel="home" navigate={() => {}} state={s} busy={false} run={action => action()}/></TooltipProvider>;
+  const trigger = () => document.querySelector<HTMLButtonElement>('[data-slot="popover-trigger"][aria-label^="Osixia Atoll"]')!;
+  const text = () => document.body.textContent ?? '';
+  for (const [name, shown] of [['', 'Mon compte'], ['Lucie', 'Lucie']]) {
+    const view = render(header(state(name)));
+    try {
+      assert.ok(!text().includes(shown));
+      assert.ok(!document.body.innerHTML.includes(shown), 'nor in a label');
+      await act(async () => trigger().click());
+      assert.ok(text().includes(shown));
+      assert.match(text(), /Mode administrateur/);
+    } finally { view.unmount(); }
+  }
+  const open = render(header(state('Lucie', {admin: {available: true, protected: false, open: true} as State['admin'], adminShown: true})));
   try {
-    assert.ok(button('Mon compte'));
-    await act(async () => button('Mon compte')!.click());
-    assert.match(document.body.textContent ?? '', /Mode administrateur/);
-  } finally { unnamed.unmount(); }
-  const named = render(header('Lucie'));
-  try {
-    assert.ok(button('Lucie'));
-    assert.equal(button('Mon compte'), undefined);
-  } finally { named.unmount(); }
+    assert.equal(trigger().getAttribute('aria-label'), 'Osixia Atoll, mode administrateur ouvert');
+    assert.match(trigger().textContent ?? '', /Administrateur/);
+    assert.ok(!text().includes('Lucie'));
+  } finally { open.unmount(); }
 });

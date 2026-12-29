@@ -2,7 +2,7 @@
 // devices holds USB and Bluetooth, input the keyboard and the mouse.
 // The page of an islet added from a file carries its identifier.
 export type IsletPanel = `islet-${string}`;
-export type Panel = 'sharing' | 'home' | 'sound' | 'network' | 'energy' | 'screen' | 'devices' | 'input' | 'settings' | 'windows' | 'about' | 'protection' | 'appearance' | 'updates' | 'organization' | 'computer' | 'persons' | 'transfer' | 'administration' | IsletPanel | IsletSettingsPanel | IsletResourcesPanel;
+export type Panel = 'sharing' | 'home' | 'sound' | 'network' | 'energy' | 'screen' | 'devices' | 'input' | 'settings' | 'windows' | 'about' | 'protection' | 'space' | 'updates' | 'organization' | 'computer' | 'persons' | 'transfer' | 'administration' | IsletPanel | IsletSettingsPanel | IsletResourcesPanel;
 export const isIsletPanel = (panel: unknown): panel is IsletPanel => typeof panel === 'string' && /^islet-[a-z0-9]{8}$/.test(panel);
 // The settings of an islet, a page after its own: « debian/settings ».
 export type IsletSettingsPanel = `${string}/settings`;
@@ -1336,7 +1336,7 @@ export function errorField(error: unknown): string {
   return typeof field === 'string' ? field : '';
 }
 
-const panels: readonly Panel[] = ['sharing', 'home', 'settings', 'sound', 'network', 'energy', 'screen', 'devices', 'input', 'windows', 'about', 'protection', 'appearance', 'updates', 'organization', 'computer', 'persons', 'transfer', 'administration'];
+const panels: readonly Panel[] = ['sharing', 'home', 'settings', 'sound', 'network', 'energy', 'screen', 'devices', 'input', 'windows', 'about', 'protection', 'space', 'updates', 'organization', 'computer', 'persons', 'transfer', 'administration'];
 
 export function onIsletProgress(callback: (progress: IsletProgress) => void): () => void {
   return window.runtime?.EventsOn('islets:progress', value => {

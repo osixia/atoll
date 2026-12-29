@@ -4,7 +4,7 @@ import { FixLock, settingRules } from '@/components/admin-rules';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { lockedForAll, setBy } from '@/lib/organization';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Bluetooth, Cable, Cpu, FolderLock, Monitor, Network, TriangleAlert, Usb, Waypoints, Wifi } from 'lucide-react';
+import { Bluetooth, Cable, Cpu, KeyRound, Monitor, Network, TriangleAlert, Usb, Waypoints, Wifi } from 'lucide-react';
 import { DeviceItem, LendItem, lending, UseHereButton, useBorrowed } from '@/components/device-control';
 import { api, isletName, type DockMode, type EnvironmentStatus, type HeldFunction, type Holder, type Firmware, type FirmwareState, type Holding, type Peripheral, type ProtectionGroup, type RememberedDock, type State } from '@/bridge';
 import { useReserved } from '@/components/admin';
@@ -90,14 +90,16 @@ export function ProtectionPage({state, busy, run}: {state: State; busy: boolean;
   const list = state.holdings ?? [];
   const trial = list.find(h => h.trialUntil > 0);
   const {any} = notIsolated(state);
+  const nothing = !!list.length && !any && !!state.vault?.available && !state.dockSetting && !state.timeServers && !administrationShown(state);
   // No title of its own, the tab says it: only what is not isolated, then
-  // the space of the person, the delays of the lock in the advanced
-  // settings; a sentence when there is nothing to show. The administrator
+  // the rules of the codes and the delays of the lock in the administrator
+  // mode; a sentence when there is nothing to show. The administrator
   // mode open, the protections of the computer after them: its own, who
   // holds each function, the keyboards let in before a session, the
   // forbidden modules.
   return <div className="grid items-start gap-x-6 gap-y-8 lg:grid-cols-2">
     {(!list.length || (!any && !state.vault?.available)) && <p className="px-1 text-sm text-muted-foreground lg:col-span-2">Le service Osixia Atoll ne répond pas.</p>}
+    {nothing && <p className="px-1 text-sm text-muted-foreground lg:col-span-2">Rien à régler ici pour l’instant.</p>}
     {/* What the computer drives itself, with the basic protection: first,
         over the whole width, and only while there is some (ARCHITECTURE.md
         11.6.1 and 11.6.5). */}
@@ -107,7 +109,7 @@ export function ProtectionPage({state, busy, run}: {state: State; busy: boolean;
     </SettingsSection>}
     {/* A trial started in the administration, then left: answered here. */}
     {trial && !administrationShown(state) && <TrialDialog holding={trial} busy={busy} run={run}/>}
-    <SpaceSection state={state} busy={busy} run={run}/>
+    <CodeRulesSection state={state} busy={busy} run={run}/>
     <DockSettings state={state} busy={busy} run={run}/>
     <LockSettings state={state} busy={busy} run={run}/>
     <TimeServersSection state={state} busy={busy} run={run}/>
@@ -271,9 +273,9 @@ export function KeyRequiredPrompt({state, busy, run}: {state: State; busy: boole
 // mode (ARCHITECTURE.md 6.0.1): its fewest characters, where the computer
 // limits the tries (a PIN) and where nothing does (a long code), and the
 // security key imposed. A code already chosen stays.
-function CodeRulesRows({state, busy, run}: {state: State; busy: boolean; run: Run}) {
+export function CodeRulesSection({state, busy, run}: {state: State; busy: boolean; run: Run}) {
   const rules = state.codeRules;
-  if (!rules) return null;
+  if (!rules || !settingRules(state) || !state.vault?.available || !state.vault.exists) return null;
   const keyLocked = lockedForAll(state, 'securityKey');
   const row = (kind: 'pin' | 'code', title: string, description: string, value: number, choices: number[]) => {
     const key = kind === 'pin' ? 'pinMin' : 'codeMin';
@@ -286,24 +288,25 @@ function CodeRulesRows({state, busy, run}: {state: State; busy: boolean; run: Ru
       </Select>
     </SettingsRow>;
   };
-  return <>
+  return <SettingsSection icon={<KeyRound/>} title="Codes de déverrouillage">
     {row('pin', 'Longueur d’un code court', 'Sur un ordinateur qui limite les essais, et pour le code donné à une clé de sécurité. Vaut pour un nouveau code.', rules.pinMin, rules.pinChoices)}
     {row('code', 'Longueur d’un code long', 'Sur un ordinateur qui ne limite pas les essais. Vaut pour un nouveau code.', rules.codeMin, rules.codeChoices)}
     <SettingsRow title="Exiger une clé de sécurité" htmlFor="security-key-required"
       description={`Pour cette personne, à la place d’un code. Si elle a déjà un code, elle est invitée à enregistrer sa clé à chaque ouverture.${keyLocked ? ' Réglé ' + setBy(state, 'securityKey') + '.' : ''}`}>
       <Switch id="security-key-required" checked={rules.securityKey} disabled={busy || keyLocked} onCheckedChange={on => void run(() => api().SetPolicyRule('securityKey', !on))}/>
     </SettingsRow>
-  </>;
+  </SettingsSection>;
 }
 
+// The code of unlocking, on « Mon espace » (SpacePage): anyone may
+// look for it one day, and would not open the advanced settings for it.
 export function SpaceSection({state, busy, run}: {state: State; busy: boolean; run: Run}) {
   const vault = state.vault;
   if (!vault?.available || !vault.exists) return null;
-  return <SettingsSection icon={<FolderLock/>} title="Votre espace">
+  return <SettingsSection icon={<KeyRound/>} title="Code">
     <SettingsRow title="Code de déverrouillage" description="Il ouvre votre espace au démarrage et quand cet ordinateur est verrouillé.">
       <ChangeSecret state={state} busy={busy} run={run} minSecret={vault.minSecret ?? 0} keyOffered={!!vault.keyOffered} hasKey={!!vault.key} keyRequired={!!vault.keyRequired} minKeyCode={vault.minKeyCode ?? 0}/>
     </SettingsRow>
-    {settingRules(state) && <CodeRulesRows state={state} busy={busy} run={run}/>}
   </SettingsSection>;
 }
 

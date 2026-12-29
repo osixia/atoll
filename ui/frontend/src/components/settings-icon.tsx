@@ -10,3 +10,18 @@ export const SettingsGear = createLucideIcon('settings', [
   ['circle', {cx: '12', cy: '12', r: '3', key: 'centre'}],
   ['path', {d: `${gear}M15 12a3 3 0 1 0-6 0 3 3 0 1 0 6 0Z`, fillRule: 'evenodd', stroke: 'none', fill: 'transparent', key: 'fill'}],
 ]);
+
+// The sliders of Lucide (SlidersHorizontal), the same strokes in another
+// order: the tracks first, then the three knobs, from top to bottom, which
+// slide over them (styles.css) instead of passing behind.
+export const SettingsSliders = createLucideIcon('sliders-horizontal', [
+  ['path', {d: 'M10 5H3', key: 'top-left'}],
+  ['path', {d: 'M21 5h-7', key: 'top-right'}],
+  ['path', {d: 'M8 12H3', key: 'middle-left'}],
+  ['path', {d: 'M21 12h-9', key: 'middle-right'}],
+  ['path', {d: 'M12 19H3', key: 'bottom-left'}],
+  ['path', {d: 'M21 19h-5', key: 'bottom-right'}],
+  ['path', {d: 'M14 3v4', key: 'top'}],
+  ['path', {d: 'M8 10v4', key: 'middle'}],
+  ['path', {d: 'M16 17v4', key: 'bottom'}],
+]);

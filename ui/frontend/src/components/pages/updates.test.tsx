@@ -6,7 +6,7 @@ import { render } from '@/test/dom';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import type { api, State } from '@/bridge';
 import { ShutdownDialog } from '@/components/shutdown-dialog';
-import { PendingUpdates, UpdatesPage } from './updates';
+import { PendingUpdates, UpdatesPage, updatesNotice } from './updates';
 
 const run = (action: () => Promise<void>) => action();
 const button = (text: string) => [...document.querySelectorAll('button')].find(b => b.textContent === text);
@@ -242,4 +242,29 @@ test('the source of the updates is said when the organisation chose it, without 
     view.rerender(page('miroir.example.org', {}));
     assert.match(view.container.textContent ?? '', /miroir\.example\.org.*par l’administrateur/);
   } finally { view.unmount(); }
+});
+
+test('the card of « Cet ordinateur » says what the updates ask, the most pressing first', () => {
+  const islet = (id: string, more = {}) => ({id, name: id, version: '2', size: 1, ...more});
+  const cases: [string, string | undefined, object, object, object?][] = [
+    ['Vérification en attente', undefined, {}, {}],
+    ['Aucune mise à jour trouvée', undefined, {checkedAt: 1}, {}],
+    ['Recherche des mises à jour…', undefined, {checkedAt: 1, checking: true}, {}],
+    ['1 mise à jour disponible', undefined, {version: '2'}, {}],
+    ['2 mises à jour disponibles', undefined, {version: '2'}, {updates: [islet('a')]}],
+    ['1 mise à jour disponible', undefined, {}, {used: [islet('a')]}],
+    ['Aucune mise à jour trouvée', undefined, {}, {checked: true, used: [islet('a')]}, {resetRefused: ['a']}],
+    ['Téléchargement en cours…', undefined, {version: '2', downloading: true}, {}],
+    ['Redémarrer pour mettre à jour', 'restart', {version: '2', ready: true}, {}],
+    ['Redémarrer pour changer de version', 'restart', {returning: '1'}, {}],
+    ['Problème de mise à jour', 'warning', {version: '2', error: 'x'}, {}],
+    ['Problème de mise à jour', 'warning', {failed: '2'}, {}],
+    ['Problème de mise à jour', 'warning', {}, {error: 'x'}],
+    ['Redémarrer pour mettre à jour', 'restart', {ready: true, restartNeeded: true, error: 'x'}, {}],
+    ['Îlot bientôt remis à neuf', 'warning', {error: 'x'}, {used: [islet('a', {renewImposed: true})]}],
+  ];
+  for (const [text, alert, system, islets, more] of cases) {
+    const notice = updatesNotice({systemUpdate: system, isletUpdates: {updates: [], used: [], ...islets}, ...more} as unknown as State);
+    assert.deepEqual([notice.text, notice.alert], [text, alert]);
+  }
 });
