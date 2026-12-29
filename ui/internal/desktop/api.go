@@ -713,7 +713,7 @@ var validPanel = map[string]bool{
 
 	"sharing":  true,
 	"settings": true, "home": true, "sound": true, "network": true, "energy": true, "screen": true, "devices": true, "input": true,
-	"windows": true, "about": true, "protection": true, "space": true, "updates": true, "organization": true, "computer": true, "persons": true, "transfer": true, "administration": true,
+	"windows": true, "about": true, "details": true, "questions": true, "shortcuts": true, "exchanges": true, "protection": true, "space": true, "updates": true, "organization": true, "computer": true, "persons": true, "transfer": true, "administration": true,
 }
 
 // Loaded tells that the page of the interface is drawn: the views asked

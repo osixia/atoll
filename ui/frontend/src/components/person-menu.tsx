@@ -22,7 +22,7 @@ export function PersonDisc({state, name, className, children}: {state: State; na
   const id = state.personsAddable ? state.persons?.find(p => p.open)?.id : undefined;
   return <span aria-hidden data-slot="person-disc" className={cn('flex size-9 shrink-0 items-center justify-center rounded-full font-semibold text-white', !id && 'osixia-gradient', className)}
     style={id ? {backgroundImage: personGradient(id)} : undefined}>
-    {children ?? (name ? initial(name) : <User className="size-1/2"/>)}
+    {children ?? <span data-slot="person-initial" className="flex size-full items-center justify-center">{name ? initial(name) : <User className="size-1/2"/>}</span>}
   </span>;
 }
 

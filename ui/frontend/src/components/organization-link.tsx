@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { api, type OrganizationLinkProblem, type State } from '@/bridge';
 import { helpWords } from '@/components/about';
+import type { Notice } from '@/components/page-tile';
 import { SettingsRow, SettingsSection } from '@/components/settings-group';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
@@ -33,6 +34,13 @@ const problems: Record<OrganizationLinkProblem, {title: string; advice(help: str
   removed: {title: 'Votre organisation ne gère plus cet ordinateur.', advice: () => 'Ses règles et vos fichiers restent en place. Rien n’est effacé.'},
   version: {title: 'Votre organisation ne connaît pas encore cette version d’Osixia Atoll.', advice: help => `Ses règles restent en place. Si cela dure, ${help}.`},
 };
+
+// Its tile on « À propos » says the problem that does not pass by itself; an
+// organisation that does not answer for now is tried again.
+export function organizationNotice({organizationLink: link}: State): Notice | undefined {
+  if (!link?.problem || link.running || link.problem === 'unreachable' || link.problem === 'server') return undefined;
+  return {text: problems[link.problem].title, kind: 'warning'};
+}
 
 // The exchanges with the organisation that manages the computer, and « Synchroniser
 // maintenant »: nothing without an MDM. The title alone is read out when it

@@ -3,7 +3,7 @@ import type { State } from '@/bridge';
 import { SettingsSection } from '@/components/settings-group';
 
 // What the organisation sees of this computer, said to the person in
-// « À propos » (ARCHITECTURE.md 7.3, « Jamais »): only with an MDM, or an
+// « À propos », « Votre organisation » (ARCHITECTURE.md 7.3, « Jamais »): only with an MDM, or an
 // organization file that names one; nothing without one. The journal only
 // with the secure journal of the computer on (ARCHITECTURE.md 13.2).
 export const organizationSeesWords = {

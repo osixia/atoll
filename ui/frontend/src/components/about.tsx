@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Activity, Check, ChevronDown, Mail, Phone, TriangleAlert, CircleAlert } from 'lucide-react';
+import { Activity, Check, Mail, Phone, TriangleAlert, CircleAlert } from 'lucide-react';
 import { administrationShown } from '@/lib/admin';
 import { size } from '@/components/add-islet-dialog';
 import { setBy } from '@/lib/organization';
 import { api, type AboutComponent, type AboutReport, type AboutStatus, type Panel, type State } from '@/bridge';
 import { secureSummary } from '@/components/network-control';
 import { SettingsGroup, SettingsRow } from '@/components/settings-group';
+import { TileButton, tileClass } from '@/components/page-tile';
 import { Clock } from '@/components/clock';
 import { Button } from '@/components/ui/button';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
 
@@ -133,41 +133,66 @@ export function useReport() {
   return {report, failed};
 }
 
-// Whether things go well, in one sentence, with what to do and its buttons;
-// across the page, tinted by how serious it is.
-export function StateBanner({state, report, failed, busy, run, compact = false}: {state: State; report: AboutReport | null; failed: boolean; busy: boolean; run: Run; compact?: boolean}) {
+// How many elements were looked at, or are to check.
+const countWords = (n: number, words: string) => `${n} élément${n > 1 ? 's' : ''} ${words}`;
+
+// The square of the state in the compact view, tinted, and its disc on the
+// page, full as that of the person; the amber stays away from the orange of
+// Osixia, which that disc may take.
+const tints = {fine: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400', warn: 'bg-warning/15 text-warning', bad: 'bg-destructive/15 text-destructive'};
+const discs = {fine: 'from-emerald-400 via-emerald-600 to-teal-700', warn: 'from-amber-300 via-amber-500 to-yellow-700', bad: 'from-rose-400 via-rose-600 to-rose-800'};
+
+// Whether things go well, in one sentence, with what to do and its buttons,
+// tinted by how serious it is: a banner in the compact view, on the page a
+// tall tile (navigate), which opens the details. With a problem, only its
+// button opens them, beside those that help.
+export function StateBanner({state, report, failed, busy, run, navigate, className}: {state: State; report: AboutReport | null; failed: boolean; busy: boolean; run: Run; navigate?(panel: Panel): void; className?: string}) {
   const problem = firstProblem(state);
   const support = state.organization?.support;
-  const tone = problem?.tone ?? (failed ? 'warn' : 'fine');
-  if (!report && !failed) return <Skeleton className={cn('w-full rounded-2xl', compact ? 'h-18' : 'h-21')}/>;
-  return <section aria-label="État de cet ordinateur" className={cn('flex flex-wrap items-center rounded-2xl bg-linear-to-r', compact ? 'gap-3 p-4' : 'gap-4 p-5',
-    tone === 'bad' ? 'from-destructive/15 to-destructive/5' : tone === 'warn' ? 'from-warning/15 to-warning/5' : 'from-emerald-500/12 to-emerald-500/3')}>
-    <span className={cn('flex shrink-0 items-center justify-center rounded-xl', compact ? 'size-9 self-start [&_svg]:size-4.5' : 'size-11 [&_svg]:size-5.5',
-      tone === 'bad' ? 'bg-destructive/15 text-destructive' : tone === 'warn' ? 'bg-warning/15 text-warning' : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400')}>
-      {tone === 'fine' ? <Check strokeWidth={2.2}/> : tone === 'bad' ? <TriangleAlert/> : <CircleAlert/>}
+  const compact = !navigate;
+  // An element whose state is not known is no problem of its own: the tile
+  // counts it, and its page names it.
+  const check = compact || problem || failed ? 0 : (report?.components ?? []).filter(c => statusOf(c).tone).length;
+  const tone = problem?.tone ?? (failed || check ? 'warn' : 'fine');
+  if (!report && !failed) return <Skeleton className={cn('w-full', compact ? 'h-18 rounded-2xl' : 'h-full min-h-64 rounded-3xl', className)}/>;
+  const content = <>
+    <span className={cn('relative flex shrink-0 items-center justify-center', compact ? 'size-9 self-start rounded-xl [&_svg]:size-4.5' : 'osixia-atoll-state-disc mb-5 size-24 rounded-full bg-linear-135 text-white [&_svg]:size-12', (compact ? tints : discs)[tone])}>
+      {tone === 'fine' ? <Check className="osixia-atoll-state-check" strokeWidth={2.2}/> : tone === 'bad' ? <TriangleAlert className="osixia-atoll-state-alert"/> : <CircleAlert className="osixia-atoll-state-alert"/>}
+      {/* Seen only when the tile is hovered or focused (styles.css). */}
+      {!compact && <Activity aria-hidden="true" className="osixia-atoll-state-pulse absolute" strokeWidth={2.2}/>}
     </span>
-    <div className="grid min-w-0 flex-1 gap-0.5">
-      <p className={cn('font-semibold tracking-tight', !compact && 'text-lg')}>{problem?.text ?? (failed ? 'L’état de cet ordinateur ne peut pas être lu.' : 'Tout fonctionne.')}</p>
-      <p className="text-sm text-muted-foreground">{problem?.advice ?? (failed ? `Réessayez dans un moment. Si cela continue, ${helpWords(state)}.` : support ? 'Si quelque chose vous gêne quand même, contactez votre assistance.' : compact ? 'Une question ? Les plus fréquentes ont leur réponse dans la page À propos.' : 'Une question ? Les plus fréquentes ont leur réponse ci-dessous.')}</p>
-    </div>
-    {(problem?.action || problem?.more) && <div className={cn('flex flex-wrap gap-2', compact && 'w-full justify-end')}>
-      {problem.more && <Button variant="ghost" size={compact ? 'sm' : 'default'} onClick={() => void run(problem.more!.run)}>{problem.more.label}</Button>}
-      {problem.action && <Button size={compact ? 'sm' : 'default'} disabled={busy} onClick={() => void run(problem.action!.run)}>{problem.action.label}</Button>}
+    <span className={cn('grid min-w-0', compact ? 'flex-1 gap-0.5' : 'gap-1')}>
+      <span className={cn('font-semibold tracking-tight', !compact && 'text-xl text-balance')}>{problem?.text ?? (failed ? 'L’état de cet ordinateur ne peut pas être lu.' : check ? `${countWords(check, 'à vérifier')}.` : 'Tout fonctionne.')}</span>
+      <span className={cn('text-sm text-muted-foreground', !compact && 'text-pretty')}>{problem?.advice ?? (failed ? `Réessayez dans un moment. Si cela continue, ${helpWords(state)}.` : check ? 'Voir les détails' : !compact ? countWords(report!.components.length, report!.components.length > 1 ? 'vérifiés' : 'vérifié') : support ? 'Si quelque chose vous gêne quand même, contactez votre assistance.' : 'Une question ? Les plus fréquentes ont leur réponse dans la page À propos.')}</span>
+    </span>
+  </>;
+  const tile = 'items-center justify-center text-center';
+  if (navigate && !problem && !failed) return <TileButton panel="details" motion="state" notice={check ? {kind: 'warning', text: ''} : undefined} navigate={navigate} className={cn(tile, className)}>{content}</TileButton>;
+  return <section aria-label="État de cet ordinateur" data-icon-motion={compact ? undefined : 'state'} className={cn('flex', compact ? 'flex-wrap items-center gap-3 rounded-2xl bg-linear-to-r p-4' : cn(tileClass, 'flex-col', tile),
+    tone === 'bad' ? (compact ? 'from-destructive/15 to-destructive/5' : 'ring-1 ring-destructive/60 ring-inset')
+      : tone === 'warn' ? (compact ? 'from-warning/15 to-warning/5' : 'ring-1 ring-warning/60 ring-inset') : 'from-emerald-500/12 to-emerald-500/3', className)}>
+    {content}
+    {(problem?.action || problem?.more || navigate && report) && <div className={cn('flex flex-wrap gap-2', compact ? 'w-full justify-end' : 'mt-4 justify-center')}>
+      {problem?.action && !compact && <Button size="sm" disabled={busy} onClick={() => void run(problem.action!.run)}>{problem.action.label}</Button>}
+      {problem?.more && <Button variant="ghost" size="sm" onClick={() => void run(problem.more!.run)}>{problem.more.label}</Button>}
+      {problem?.action && compact && <Button size="sm" disabled={busy} onClick={() => void run(problem.action!.run)}>{problem.action.label}</Button>}
+      {navigate && report && <Button variant="ghost" size="sm" onClick={() => navigate('details')}>Voir les détails</Button>}
     </div>}
   </section>;
 }
 
 // Whom to call, as the organisation gives it: its logo or its initial, its
-// name and hours, then its phone and email, the same size. Plain text that
+// name and hours, then its phone and email, the same size; in the tile of the
+// page, on its own layer in the compact view. Plain text that
 // can be selected, never a link: this computer has no browser, and its
 // clipboard reaches no islet. Nothing without an assistance. The request of
 // help (ARCHITECTURE.md 7.3) waits for the MDM.
-export function SupportCard({state, compact = false}: {state: State; compact?: boolean}) {
+export function SupportCard({state, compact = false, className}: {state: State; compact?: boolean; className?: string}) {
   const organization = state.organization;
   const support = organization?.support;
   if (!support) return null;
   const name = support.name || organization?.name || '';
-  return <div className={cn('grid rounded-2xl bg-foreground/[0.045]', compact ? 'gap-3.5 p-4' : 'gap-4.5 p-5')}>
+  return <div className={cn('grid', compact ? 'gap-3.5 rounded-2xl bg-foreground/[0.045] p-4' : 'gap-3.5', className)}>
     <div className="flex items-center gap-3.5">
       {organization?.logo
         ? <img src={organization.logo} alt="" className="size-11 shrink-0 rounded-xl object-contain"/>
@@ -188,36 +213,22 @@ export function SupportCard({state, compact = false}: {state: State; compact?: b
 // it is, with an organisation or without.
 export function ComputerFacts({state, report}: {state: State; report: AboutReport | null}) {
   const version = report?.components.find(c => c.id === 'osixia-atoll-ui')?.version;
-  return <SettingsGroup aria-label="Cet ordinateur">
-    <SettingsRow className="min-h-11" title={<span className="select-text">{state.publicName || 'Sans nom'}</span>} description="Nom de cet ordinateur"/>
-    <SettingsRow className="min-h-11" title={<span className="tabular-nums select-text">{version ?? '…'}</span>} description="Version d’Osixia Atoll"/>
-    <SettingsRow className="min-h-11" title={<Clock/>} description="Heure de cet ordinateur"/>
+  return <SettingsGroup aria-label="Cet ordinateur" className="h-full rounded-3xl">
+    <SettingsRow className="min-h-11 flex-1" title={<span className="select-text">{state.publicName || 'Sans nom'}</span>} description="Nom de cet ordinateur"/>
+    <SettingsRow className="min-h-11 flex-1" title={<span className="tabular-nums select-text">{version ?? '…'}</span>} description="Version d’Osixia Atoll"/>
+    <SettingsRow className="min-h-11 flex-1" title={<Clock/>} description="Heure de cet ordinateur"/>
   </SettingsGroup>;
 }
 
-// Each element of the computer and its state in words, the problems first;
-// folded, how many and whether all work. Identifiers, versions and
-// fingerprints are no longer shown.
-export function Details({report}: {report: AboutReport | null}) {
-  const [open, setOpen] = useState(false);
-  const components = report?.components ?? [];
-  const problems = components.filter(c => statusOf(c).tone);
-  const sorted = [...problems, ...components.filter(c => !statusOf(c).tone)];
-  const summary = !report ? 'Lecture…' : problems.length ? `${problems.length} élément${problems.length > 1 ? 's' : ''} à vérifier` : `${components.length} éléments, tous en ordre`;
-  return <Collapsible open={open} onOpenChange={setOpen}>
-    <CollapsibleTrigger asChild>
-      <button type="button" className="flex min-h-13 w-full items-center gap-3.5 px-4 py-2.5 text-left outline-none hover:bg-accent focus-visible:bg-accent">
-        <Activity aria-hidden="true" className="size-4 text-muted-foreground"/>
-        <span className="grid min-w-0 flex-1"><span className="text-sm font-medium">Détails</span><span className={cn('text-sm', problems.length ? toneText(statusOf(problems[0]).tone) : 'text-muted-foreground')}>{summary}</span></span>
-        <ChevronDown aria-hidden="true" className={cn('size-4 text-muted-foreground transition-transform', open && 'rotate-180')}/>
-      </button>
-    </CollapsibleTrigger>
-    <CollapsibleContent>
-      <ul className="grid pb-1">{sorted.map(c => <li key={c.id} className="relative flex items-start gap-3 py-2 pr-4 pl-12 before:absolute before:top-0 before:right-0 before:left-12 before:h-px before:bg-border">
-        <span className="grid min-w-0 flex-1"><span className="text-sm">{c.name}</span>{statusOf(c).tone && <span className="text-xs text-muted-foreground">{c.description}</span>}</span>
-        <span className={cn('shrink-0 text-xs', toneText(statusOf(c).tone))}>{statusOf(c).label}</span>
-      </li>)}</ul>
-    </CollapsibleContent>
-  </Collapsible>;
+// The page « Détails »: each element of the computer and its state in words,
+// the problems first. Identifiers, versions and fingerprints are not shown.
+export function DetailsPage({state}: {state: State}) {
+  const {report, failed} = useReport();
+  if (!report) return failed ? <p className="text-sm text-muted-foreground">L’état de cet ordinateur ne peut pas être lu. Réessayez dans un moment. Si cela continue, {helpWords(state)}.</p> : <Skeleton className="h-64 w-full rounded-2xl"/>;
+  const problems = report.components.filter(c => statusOf(c).tone);
+  return <SettingsGroup>
+    {[...problems, ...report.components.filter(c => !statusOf(c).tone)].map(c => <SettingsRow key={c.id} title={c.name} description={statusOf(c).tone && c.description}>
+      <span className={cn('text-sm', toneText(statusOf(c).tone))}>{statusOf(c).label}</span>
+    </SettingsRow>)}
+  </SettingsGroup>;
 }
-

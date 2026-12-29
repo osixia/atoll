@@ -32,6 +32,9 @@ import { Toaster } from './components/ui/sonner';
 import { toast } from 'sonner';
 import { ShutdownDialog, ShutdownView, ShutdownWindow } from './components/shutdown-dialog';
 import { HomePage } from './components/pages/home';
+import { DetailsPage } from './components/about';
+import { AboutQuestions } from './components/about-questions';
+import { ShortcutsPage } from './components/shortcuts-card';
 import { AdvancedPage } from './components/pages/advanced';
 import { KeyRequiredPrompt } from './components/pages/protection';
 import { UpdatesPage, UpdateSearch } from './components/pages/updates';
@@ -43,7 +46,7 @@ import { EnergyPage } from './components/pages/energy';
 import { ScreenPage } from './components/pages/screen';
 import { DevicesPage } from './components/pages/devices';
 import { InputPage } from './components/pages/input';
-import { AboutPage, MiniAbout } from './components/pages/about';
+import { AboutPage, ExchangesPage, MiniAbout } from './components/pages/about';
 import { EnvironmentResourcesPage, EnvironmentPage, EnvironmentSettingsPage } from './components/pages/environment';
 import { IsletPageLayout } from './components/islet-page-layout';
 import { Placeholder } from './components/pages/placeholder';
@@ -445,6 +448,10 @@ export default function App() {
       case 'organization': case 'computer': case 'persons': case 'transfer': case 'administration': page = <AdvancedPage panel={panel} state={state} busy={busy} run={run} navigate={navigate}/>; break;
       case 'input': page = <InputPage state={state} busy={busy} run={run}/>; break;
       case 'about': page = state && <AboutPage state={state} busy={busy} run={run} navigate={navigate}/>; break;
+      case 'details': page = state && <DetailsPage state={state}/>; break;
+      case 'questions': page = <AboutQuestions state={state} navigate={navigate}/>; break;
+      case 'shortcuts': page = <ShortcutsPage/>; break;
+      case 'exchanges': page = <ExchangesPage state={state} busy={busy} run={run}/>; break;
       case 'windows': page = <EnvironmentPage id={panel} state={state} busy={busy} run={run} navigate={navigate}/>; break;
       default: page = isIsletResourcesPanel(panel) ? <EnvironmentResourcesPage key={panel} id={isletOfResources(panel)} state={state} busy={busy} run={run}/>
         : isIsletSettingsPanel(panel) ? <EnvironmentSettingsPage id={isletOfSettings(panel)} state={state} busy={busy} run={run} openDeviceRules={openDeviceRules}/>

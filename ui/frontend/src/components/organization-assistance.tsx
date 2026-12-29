@@ -1,8 +1,7 @@
 import { useId, useState } from 'react';
-import { LifeBuoy, Send } from 'lucide-react';
+import { Send } from 'lucide-react';
 import { api, type State } from '@/bridge';
 import { helpWords } from '@/components/about';
-import { SettingsRow, SettingsSection } from '@/components/settings-group';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -28,21 +27,22 @@ function progress(state: State): {title: string; text?: string} {
 }
 
 // The help asked of the organisation that manages the computer
-// (ARCHITECTURE.md 7.3, « Demande d’assistance »): nothing without an MDM.
-export function OrganizationAssistanceSection({state, busy}: {state: State; busy: boolean}) {
+// (ARCHITECTURE.md 7.3, « Demande d’assistance »), in the tile « Votre
+// assistance » of « À propos »: nothing without an MDM (canAskAssistance).
+export const canAskAssistance = ({organizationLink: link, organizationAssistance}: State) => !!link && (link.problem !== 'removed' || !!organizationAssistance?.waiting);
+export function AssistanceRequest({state, busy}: {state: State; busy: boolean}) {
   const [asking, setAsking] = useState(false);
   const link = state.organizationLink, waiting = !!state.organizationAssistance?.waiting;
-  if (!link || link.problem === 'removed' && !waiting) return null;
+  if (!link || !canAskAssistance(state)) return null;
   const {title, text} = progress(state);
-  return <SettingsSection icon={<LifeBuoy/>} title="Aide de votre organisation">
-    <SettingsRow title={<span role="status">{title}</span>} description={text}>
-      {waiting && link.running && <Spinner role={undefined} aria-label={undefined} aria-hidden="true"/>}
-    </SettingsRow>
-    {!waiting && <SettingsRow className="justify-end">
-      <Button disabled={busy} onClick={() => setAsking(true)}>Demander de l’aide</Button>
-    </SettingsRow>}
+  return <div className="grid gap-3 text-sm">
+    <div className="grid gap-0.5">
+      <p className="flex items-center gap-2 font-medium"><span role="status">{title}</span>{waiting && link.running && <Spinner role={undefined} aria-label={undefined} aria-hidden="true"/>}</p>
+      {text && <p className="text-pretty text-muted-foreground">{text}</p>}
+    </div>
+    {!waiting && <Button className="justify-self-start" disabled={busy} onClick={() => setAsking(true)}>Demander de l’aide</Button>}
     {asking && <AskDialog onClose={() => setAsking(false)}/>}
-  </SettingsSection>;
+  </div>;
 }
 
 function AskDialog({onClose}: {onClose(): void}) {

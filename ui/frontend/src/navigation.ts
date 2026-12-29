@@ -4,7 +4,7 @@ import { isIsletResourcesPanel, isletOfResources, isIsletSettingsPanel, isletOfS
 export const titles: Record<string, string> = {
   home: 'Mes îlots', settings: 'Cet ordinateur', sound: 'Son',
   sharing: 'Paramètres avancés', network: 'Réseau', energy: 'Énergie', screen: 'Écran', devices: 'Périphériques', input: 'Clavier et souris', protection: 'Paramètres avancés', space: 'Mon espace', updates: 'Mises à jour', organization: 'Paramètres avancés', computer: 'Paramètres avancés', persons: 'Paramètres avancés', transfer: 'Paramètres avancés', administration: 'Paramètres avancés',
-  debian: 'Debian', ubuntu: 'Ubuntu', windows: 'Windows', internet: 'Internet', about: 'À propos',
+  debian: 'Debian', ubuntu: 'Ubuntu', windows: 'Windows', internet: 'Internet', about: 'À propos', details: 'Détails', questions: 'Questions fréquentes', shortcuts: 'Raccourcis', exchanges: 'Votre organisation',
 };
 
 // The tabs of the advanced settings, each its own panel, one page.
@@ -17,6 +17,9 @@ export const administrationPanels: Panel[] = ['persons', 'computer', 'organizati
 // The pages the page « Cet ordinateur » gathers.
 const settings: Panel[] = ['space', 'updates', 'sound', 'network', 'screen', 'devices', 'input', 'energy', 'sharing', 'protection', 'organization', 'computer', 'persons', 'transfer', 'administration'];
 
+// The pages « À propos » opens.
+const about: Panel[] = ['details', 'questions', 'shortcuts', 'exchanges'];
+
 // The three tabs of the full interface, each the first page of its own: the
 // islets, this computer, « À propos ».
 export type Tab = 'home' | 'settings' | 'about';
@@ -24,9 +27,9 @@ export const tabs: Tab[] = ['home', 'settings', 'about'];
 
 // The tab a page belongs to: an islet and its settings under the islets, the
 // settings of the computer, its updates and its administration under « Cet
-// ordinateur ».
+// ordinateur », the pages of « À propos » under it.
 export function tabOf(panel: Panel): Tab {
-  if (panel === 'about') return 'about';
+  if (panel === 'about' || about.includes(panel)) return 'about';
   return panel === 'settings' || settings.includes(panel) ? 'settings' : 'home';
 }
 

@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { ChevronDown, CircleHelp } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 import type { Panel, State } from '@/bridge';
-import { SettingsGroup, SettingsSection } from '@/components/settings-group';
+import { SettingsGroup } from '@/components/settings-group';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { cn } from '@/lib/utils';
@@ -37,7 +37,7 @@ export const questions: Question[] = [
     page: 'updates', action: 'Voir les mises à jour'},
   {id: 'lock', title: 'Quand je ferme le capot ou que je m’éloigne',
     answer: 'L’ordinateur se verrouille et met vos îlots en pause : rien n’est perdu. Sans retour de votre part, il les ferme et s’éteint, bien plus tard.',
-    page: 'protection', action: 'Voir les délais'},
+    page: 'space', action: 'Voir les délais'},
   {id: 'why', title: 'Pourquoi des îlots séparés ?',
     answer: 'Chaque îlot est comme un petit ordinateur à part : ce qui arrive dans l’un, un virus par exemple, n’atteint ni les autres ni cet ordinateur.'},
 ];
@@ -47,23 +47,21 @@ export const questions: Question[] = [
 export function AboutQuestions({state, navigate}: {state: State; navigate(panel: Panel): void}) {
   const shown = questions.filter(q => q.needs !== 'two' || state.environments.length > 1);
   const [open, setOpen] = useState('');
-  return <SettingsSection icon={<CircleHelp/>} title="Questions fréquentes" bare>
-    <SettingsGroup>
-      {shown.map((q, i) => <Collapsible key={q.id} open={open === q.id} onOpenChange={next => setOpen(next ? q.id : '')}
-        className={cn('relative', i > 0 && 'before:absolute before:top-0 before:right-0 before:left-4 before:h-px before:bg-border')}>
-        <CollapsibleTrigger asChild>
-          <button type="button" className="flex min-h-12 w-full items-center gap-3 px-4 text-left outline-none hover:bg-foreground/[0.03] focus-visible:bg-accent">
-            <span className={cn('flex-1 text-sm', open === q.id ? 'font-semibold' : 'font-medium')}>{q.title}</span>
-            <ChevronDown aria-hidden="true" className={cn('size-4 shrink-0 text-muted-foreground transition-transform', open === q.id && 'rotate-180')}/>
-          </button>
-        </CollapsibleTrigger>
-        <CollapsibleContent>
-          <div className="grid justify-items-start gap-3 pt-0 pr-11 pb-4 pl-4">
-            <p className="text-sm leading-relaxed text-muted-foreground">{q.answer}</p>
-            {q.page && q.action && <Button size="sm" variant="ghost" className="-ml-3" onClick={() => navigate(q.page!)}>{q.action}</Button>}
-          </div>
-        </CollapsibleContent>
-      </Collapsible>)}
-    </SettingsGroup>
-  </SettingsSection>;
+  return <SettingsGroup>
+    {shown.map((q, i) => <Collapsible key={q.id} open={open === q.id} onOpenChange={next => setOpen(next ? q.id : '')}
+      className={cn('relative', i > 0 && 'before:absolute before:top-0 before:right-0 before:left-4 before:h-px before:bg-border')}>
+      <CollapsibleTrigger asChild>
+        <button type="button" className="flex min-h-12 w-full items-center gap-3 px-4 text-left outline-none hover:bg-foreground/[0.03] focus-visible:bg-accent">
+          <span className={cn('flex-1 text-sm', open === q.id ? 'font-semibold' : 'font-medium')}>{q.title}</span>
+          <ChevronDown aria-hidden="true" className={cn('size-4 shrink-0 text-muted-foreground transition-transform', open === q.id && 'rotate-180')}/>
+        </button>
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <div className="grid justify-items-start gap-3 pt-0 pr-11 pb-4 pl-4">
+          <p className="max-w-prose text-sm leading-relaxed text-muted-foreground">{q.answer}</p>
+          {q.page && q.action && <Button size="sm" variant="ghost" className="-ml-3" onClick={() => navigate(q.page!)}>{q.action}</Button>}
+        </div>
+      </CollapsibleContent>
+    </Collapsible>)}
+  </SettingsGroup>;
 }

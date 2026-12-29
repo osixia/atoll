@@ -1,5 +1,4 @@
-import { Command } from 'lucide-react';
-import { SettingsGroup, SettingsLabel, SettingsRow, SettingsSection } from '@/components/settings-group';
+import { SettingsGroup, SettingsLabel, SettingsRow } from '@/components/settings-group';
 import { Keys } from '@/components/atoll-keys';
 
 // Every key of Osixia Atoll, in one place (ARCHITECTURE.md 10.6, 10.8), by
@@ -37,11 +36,12 @@ function ShortcutRows({keys}: {keys: Shortcut[]}) {
   </SettingsRow>);
 }
 
-export function ShortcutsSection() {
-  return <SettingsSection icon={<Command/>} title="Raccourcis" bare>
-    {groups.map(g => <div key={g.title} className="grid gap-2">
-      <SettingsLabel>{g.title}</SettingsLabel>
-      {g.cards.map(card => <SettingsGroup key={card[0][0]} aria-label={g.title}><ShortcutRows keys={card}/></SettingsGroup>)}
-    </div>)}
-  </SettingsSection>;
+// The page « Raccourcis »: those of Osixia Atoll on the left, those of the
+// screen reader on the right.
+export function ShortcutsPage() {
+  const column = (shown: typeof groups) => <div className="grid content-start gap-5">{shown.map(g => <section key={g.title} aria-label={g.title} className="grid gap-2">
+    <SettingsLabel>{g.title}</SettingsLabel>
+    {g.cards.map(card => <SettingsGroup key={card[0][0]}><ShortcutRows keys={card}/></SettingsGroup>)}
+  </section>)}</div>;
+  return <div className="grid items-start gap-x-6 gap-y-8 lg:grid-cols-2">{column(groups.slice(0, -1))}{column(groups.slice(-1))}</div>;
 }

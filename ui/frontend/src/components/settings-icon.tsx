@@ -25,3 +25,11 @@ export const SettingsSliders = createLucideIcon('sliders-horizontal', [
   ['path', {d: 'M8 10v4', key: 'middle'}],
   ['path', {d: 'M16 17v4', key: 'bottom'}],
 ]);
+
+// Two keys and the « + » between them, as a shortcut is written, on the
+// strokes of Lucide: its own « Command » is a key of another keyboard.
+export const ShortcutKeys = createLucideIcon('shortcut-keys', [
+  ['rect', {x: '2', y: '3', width: '8.5', height: '8.5', rx: '2.2', key: 'first'}],
+  ['path', {d: 'M16 4.75v5M13.5 7.25h5', key: 'plus'}],
+  ['rect', {x: '11', y: '12', width: '8.5', height: '8.5', rx: '2.2', key: 'second'}],
+]);

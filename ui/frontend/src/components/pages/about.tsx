@@ -1,52 +1,58 @@
-import { Building2, CircleHelp } from 'lucide-react';
+import { CircleHelp } from 'lucide-react';
 import { api, type Panel, type State } from '@/bridge';
 import { MiniView } from '@/components/mini-view';
 import { Button } from '@/components/ui/button';
-import { ComputerFacts, Details, StateBanner, SupportCard, useReport } from '@/components/about';
-import { AboutQuestions } from '@/components/about-questions';
-import { OrganizationAssistanceSection } from '@/components/organization-assistance';
-import { OrganizationLinkSection } from '@/components/organization-link';
+import { ComputerFacts, StateBanner, SupportCard, useReport } from '@/components/about';
+import { AssistanceRequest, canAskAssistance } from '@/components/organization-assistance';
+import { organizationNotice, OrganizationLinkSection } from '@/components/organization-link';
 import { OrganizationVisibility } from '@/components/organization-visibility';
-import { SettingsGroup, SettingsLabel, SettingsSection } from '@/components/settings-group';
-import { ShortcutsSection } from '@/components/shortcuts-card';
+import { pageIcons } from '@/components/page-icons';
+import { Tile, tileClass, tileGrid } from '@/components/page-tile';
+import { SettingsLabel } from '@/components/settings-group';
+import { cn } from '@/lib/utils';
 
 type Run = (action: () => Promise<void>, options?: {free?: boolean}) => Promise<void>;
 
-// The page « À propos »: whether things go well across the page, then, on
-// the left, whom to call, what they ask, the details, the exchanges with the
-// organisation, the help asked of it and what it sees, and the keyboard shortcuts, and on the right
-// the frequent questions, answered here, without network. Nothing is copied:
-// the clipboard of this computer reaches no islet.
+// The page « À propos », in tiles as « Cet ordinateur »: whether things go
+// well, on the right, where « Mon espace » is on the left of that page, what a help desk asks and whom to call, at once; the frequent
+// questions, answered here, without network, the keyboard shortcuts, the
+// organisation and the details in pages of their own. Nothing is copied: the clipboard of
+// this computer reaches no islet.
 export function AboutPage({state, busy, run, navigate}: {state: State; busy: boolean; run: Run; navigate(panel: Panel): void}) {
   const {report, failed} = useReport();
-  const facts = <>
-    <ComputerFacts state={state} report={report}/>
-    <SettingsGroup><Details report={report}/></SettingsGroup>
-  </>;
-  return <div className="grid gap-6">
-    <StateBanner state={state} report={report} failed={failed} busy={busy} run={run}/>
-    <div className="grid items-start gap-x-6 gap-y-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
-      <div className="grid min-w-0 content-start gap-8">
-        {state.organization?.support
-          ? <SettingsSection icon={<Building2/>} title="Votre assistance" bare><SupportCard state={state}/>{facts}</SettingsSection>
-          : <div className="grid min-w-0 content-start gap-3">{facts}</div>}
-        <OrganizationLinkSection state={state} busy={busy} run={run}/>
-        <OrganizationAssistanceSection state={state} busy={busy}/>
-        <OrganizationVisibility state={state}/>
-        <ShortcutsSection/>
-      </div>
-      <AboutQuestions state={state} navigate={navigate}/>
-    </div>
+  const organization = !!state.organizationLink || state.organizationSees === 'state';
+  const assistance = !!state.organization?.support || canAskAssistance(state);
+  return <div className={tileGrid}>
+    <StateBanner state={state} report={report} failed={failed} busy={busy} run={run} navigate={navigate} className="sm:row-span-2 lg:col-start-4 lg:row-start-1"/>
+    <Tile panel="questions" icon={pageIcons.questions} navigate={navigate} className={organization ? undefined : 'lg:col-span-2'}>Fichiers, clés USB, Wi-Fi…</Tile>
+    <Tile panel="shortcuts" icon={pageIcons.shortcuts} navigate={navigate}>Les touches d’Osixia Atoll et du lecteur d’écran</Tile>
+    {organization && <Tile panel="exchanges" icon={pageIcons.exchanges} notice={organizationNotice(state)} navigate={navigate}>Les échanges avec elle et ce qu’elle voit</Tile>}
+    <div className={cn('sm:col-span-2', !assistance && 'lg:col-span-3')}><ComputerFacts state={state} report={report}/></div>
+    {assistance && <section aria-label="Votre assistance" className={cn(tileClass, 'grid content-start gap-4')}>
+      <h2 className="text-lg font-semibold tracking-tight">Votre assistance</h2>
+      <SupportCard state={state}/>
+      <AssistanceRequest state={state} busy={busy}/>
+    </section>}
+  </div>;
+}
+
+// The page « Votre organisation » of « À propos »: the exchanges with it and
+// what it sees of this computer.
+export function ExchangesPage({state, busy, run}: {state: State; busy: boolean; run: Run}) {
+  if (!state.organizationLink && state.organizationSees !== 'state') return <p className="text-sm text-muted-foreground">Aucune organisation ne gère cet ordinateur.</p>;
+  return <div className="grid items-start gap-x-6 gap-y-8 lg:grid-cols-2">
+    <OrganizationLinkSection state={state} busy={busy} run={run}/>
+    <OrganizationVisibility state={state}/>
   </div>;
 }
 
 // The compact « À propos », from the « i » of the Control centre: whether
-// things go well, whom to call, what they ask; the frequent questions and
-// the details in the page, by its arrows or the button at the end.
+// things go well, whom to call, what they ask; the page, by its arrows or the
+// button at the end, for the frequent questions and the details.
 export function MiniAbout({state, busy, run}: {state: State; busy: boolean; run: Run}) {
   const {report, failed} = useReport();
   return <MiniView title="À propos" page="about">
-    <StateBanner state={state} report={report} failed={failed} busy={busy} run={run} compact/>
+    <StateBanner state={state} report={report} failed={failed} busy={busy} run={run}/>
     {state.organization?.support && <section className="grid gap-2" aria-label="Votre assistance">
       <SettingsLabel>Votre assistance</SettingsLabel>
       <SupportCard state={state} compact/>

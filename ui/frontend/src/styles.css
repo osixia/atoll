@@ -668,13 +668,16 @@ html[data-waves-out] [data-rest-wave] .wave-layer { translate: 0 100%; transitio
     & > :nth-child(11) { transform-origin: 50% 100%; animation: osixia-atoll-inflate 1200ms both; }
   }
 
-  /* The disc of the person (Mon espace): it turns over as a coin, by its
-     width alone, on a padlock whose shackle drops shut, then turns back on
-     their initial. */
+  /* The disc of the person (Mon espace): it beats as that of the state of
+     the computer (À propos), their initial leaves and a padlock draws itself,
+     open; its shackle drops shut, the padlock squashes under it and bounces,
+     its body filled a moment, then the initial comes back. */
   [data-icon-motion="space"]:is(:hover, :focus-within) {
-    & .osixia-atoll-coin-front { animation: osixia-atoll-coin-front 1500ms both; }
-    & .osixia-atoll-coin-back { animation: osixia-atoll-coin-back 1500ms both; }
-    & .osixia-atoll-coin-back svg > :nth-child(2) { animation: osixia-atoll-shackle 1500ms ease-in both; }
+    & [data-slot="person-disc"] { animation: osixia-atoll-beat 900ms ease-in-out both; }
+    & [data-slot="person-initial"] { animation: osixia-atoll-initial 2000ms both; }
+    & .osixia-atoll-space-lock { transform-origin: 50% 90%; animation: osixia-atoll-lock-bounce 2000ms both; }
+    & .osixia-atoll-space-lock > :nth-child(1) { --length: 56; animation: osixia-atoll-lock-draw 2000ms ease-in-out both, osixia-atoll-lock-fill 2000ms both; }
+    & .osixia-atoll-space-lock > :nth-child(2) { --length: 26; animation: osixia-atoll-lock-draw 2000ms ease-in-out both, osixia-atoll-shackle 2000ms both; }
   }
 
   /* PackageCheck (the page Mises à jour): the parcel falls from above,
@@ -688,6 +691,44 @@ html[data-waves-out] [data-rest-wave] .wave-layer { translate: 0 100%; transitio
       animation: osixia-atoll-fall-in 640ms ease-in both;
     }
     & > :nth-child(2) { animation: osixia-atoll-check 640ms ease-out 480ms both; }
+  }
+
+  /* MessagesSquare (the page Questions fréquentes): a question pops from
+     its tail, filled a moment, then its answer, in the colour of the text
+     before it turns violet. */
+  [data-icon-motion="questions"]:is(:hover, :focus-within) .osixia-atoll-motion-icon {
+    & > :nth-child(1) { transform-origin: 0% 100%; animation: osixia-atoll-pop 460ms ease-out both, osixia-atoll-fill-flash 460ms ease-out both; }
+    & > :nth-child(2) { transform-origin: 100% 100%; animation: osixia-atoll-pop 460ms ease-out 420ms both, osixia-atoll-key-light 700ms ease-out 420ms both; }
+  }
+
+  /* ShortcutKeys (the page Raccourcis): the first key is pressed, filled as
+     it goes down, the « + » pops, then the second key is pressed. */
+  [data-icon-motion="shortcuts"]:is(:hover, :focus-within) .osixia-atoll-motion-icon {
+    & > :nth-child(1) { animation: osixia-atoll-press 520ms ease-out both; }
+    & > :nth-child(2) { animation: osixia-atoll-pop 420ms ease-out 300ms both; }
+    & > :nth-child(3) { animation: osixia-atoll-press 520ms ease-out 560ms both; }
+  }
+
+  /* BriefcaseBusiness (the page Votre organisation): the case falls and
+     bounces as the parcel of the updates, its handle springs up, then its
+     clasp drops into place. */
+  [data-icon-motion="exchanges"]:is(:hover, :focus-within) .osixia-atoll-motion-icon {
+    transform-origin: 50% 90%;
+    animation: osixia-atoll-fall-in 640ms ease-in both;
+    & > :nth-child(2) { transform-origin: 50% 100%; animation: osixia-atoll-pop 380ms ease-out 480ms both; }
+    & > :nth-child(1) { animation: osixia-atoll-dot 460ms ease-in 620ms both; }
+  }
+
+  /* The state of the computer (À propos): its disc beats twice as a pulse
+     runs through it, then the check draws itself
+     again, or the sign of the problem, whose « ! » pops last. */
+  [data-icon-motion="state"]:is(:hover, :focus-within) {
+    & .osixia-atoll-state-disc { animation: osixia-atoll-beat 900ms ease-in-out both; }
+    & .osixia-atoll-state-pulse path { animation: osixia-atoll-pulse 900ms ease-in-out both; }
+    & .osixia-atoll-state-check path { transform-box: fill-box; transform-origin: center; animation: osixia-atoll-hidden 850ms step-end, osixia-atoll-tick 700ms ease-out 850ms both; }
+    & .osixia-atoll-state-alert > * { transform-box: fill-box; transform-origin: center; }
+    & .osixia-atoll-state-alert > :nth-child(1) { --length: 66; animation: osixia-atoll-hidden 850ms step-end, osixia-atoll-tick 700ms ease-out 850ms both; }
+    & .osixia-atoll-state-alert > :nth-child(n+2) { animation: osixia-atoll-pop 420ms ease-out 1250ms both; }
   }
 
   /* LifeBuoy (the page À propos; still in the Control centre): it builds
@@ -819,24 +860,73 @@ html[data-waves-out] [data-rest-wave] .wave-layer { translate: 0 100%; transitio
   82% { transform: translateY(0) scale(1.04, 0.96); }
   100% { opacity: 1; transform: none; }
 }
-/* The back of the disc, seen only while it turns. */
-.osixia-atoll-coin-back { transform: scaleX(0); }
-@keyframes osixia-atoll-coin-front {
-  0% { transform: scaleX(1); animation-timing-function: ease-in; }
-  13%, 77% { transform: scaleX(0); animation-timing-function: ease-out; }
-  92% { transform: scaleX(1.06); }
-  100% { transform: scaleX(1); }
+@keyframes osixia-atoll-press {
+  0%, 100% { stroke: var(--primary); fill: transparent; transform: none; }
+  35% { stroke: currentColor; fill: currentColor; transform: translateY(1.5px) scale(0.86); }
+  65% { stroke: currentColor; fill: transparent; transform: translateY(-1px) scale(1.08); }
 }
-@keyframes osixia-atoll-coin-back {
-  0%, 13% { transform: scaleX(0); animation-timing-function: ease-out; }
-  27% { transform: scaleX(1.06); }
-  35%, 63% { transform: scaleX(1); animation-timing-function: ease-in; }
-  77%, 100% { transform: scaleX(0); }
+@keyframes osixia-atoll-dot {
+  0% { opacity: 0; stroke: currentColor; transform: translateY(-9px) scale(1); }
+  20% { opacity: 1; }
+  45% { transform: translateY(0.5px) scale(1.7, 0.8); }
+  65% { stroke: currentColor; transform: translateY(-2.5px); }
+  85% { transform: scale(1.3, 0.9); }
+  100% { opacity: 1; stroke: var(--primary); transform: none; }
+}
+/* The pulse of the state, seen only while it runs. */
+.osixia-atoll-state-pulse path { opacity: 0; }
+@keyframes osixia-atoll-pulse {
+  0% { opacity: 1; stroke-dasharray: 60; stroke-dashoffset: 60; }
+  45%, 60% { stroke-dashoffset: 0; }
+  100% { opacity: 1; stroke-dasharray: 60; stroke-dashoffset: -60; }
+}
+@keyframes osixia-atoll-hidden { 0%, 100% { opacity: 0; } }
+@keyframes osixia-atoll-beat {
+  0%, 100% { transform: none; }
+  18% { transform: scale(1.09); }
+  32% { transform: scale(0.97); }
+  46% { transform: scale(1.12); }
+  66% { transform: scale(0.98); }
+}
+@keyframes osixia-atoll-tick {
+  0% { opacity: 0; stroke-dasharray: var(--length, 24); stroke-dashoffset: var(--length, 24); transform: scale(1); }
+  5% { opacity: 1; }
+  55% { stroke-dashoffset: 0; transform: scale(1.2); }
+  80% { transform: scale(0.94); }
+  100% { opacity: 1; stroke-dasharray: var(--length, 24); stroke-dashoffset: 0; transform: none; }
+}
+/* The padlock of Mon espace, seen only while it plays. */
+.osixia-atoll-space-lock > * { opacity: 0; }
+@keyframes osixia-atoll-initial {
+  0%, 100% { opacity: 1; transform: none; }
+  10%, 80% { opacity: 0; transform: scale(0.4); }
+  90% { opacity: 1; transform: scale(1.2); }
+}
+@keyframes osixia-atoll-lock-draw {
+  0%, 6% { opacity: 0; stroke-dasharray: var(--length); stroke-dashoffset: var(--length); }
+  9% { opacity: 1; }
+  38% { stroke-dashoffset: 0; }
+  74% { opacity: 1; }
+  80%, 100% { opacity: 0; stroke-dasharray: var(--length); stroke-dashoffset: 0; }
 }
 @keyframes osixia-atoll-shackle {
-  0%, 35% { transform: translateY(-3px); }
-  42% { transform: translateY(0.8px); }
-  48%, 100% { transform: none; }
+  0%, 40% { transform: translateY(-3px); }
+  45% { transform: translateY(-4.5px); animation-timing-function: ease-in; }
+  50% { transform: translateY(1px); }
+  55% { transform: translateY(-1px); }
+  60%, 100% { transform: none; }
+}
+@keyframes osixia-atoll-lock-bounce {
+  0%, 45% { transform: none; animation-timing-function: ease-in; }
+  50% { transform: scale(1.2, 0.78); }
+  55% { transform: translateY(-4px) scale(0.92, 1.12); }
+  61% { transform: scale(1.06, 0.95); }
+  66%, 100% { transform: none; }
+}
+@keyframes osixia-atoll-lock-fill {
+  0%, 47% { fill: transparent; }
+  51%, 57% { fill: currentColor; }
+  67%, 100% { fill: transparent; }
 }
 @keyframes osixia-atoll-check {
   0% { opacity: 0; stroke: currentColor; stroke-dasharray: 9; stroke-dashoffset: 9; transform: scale(1); }

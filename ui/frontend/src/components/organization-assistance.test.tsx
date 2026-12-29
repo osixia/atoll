@@ -3,11 +3,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act } from 'react';
 import { render } from '@/test/dom';
-import { OrganizationAssistanceSection } from '@/components/organization-assistance';
+import { AssistanceRequest } from '@/components/organization-assistance';
 import type { api, OrganizationAssistance, OrganizationLink, State } from '@/bridge';
 
 const section = (link: Partial<OrganizationLink> | null, assistance?: Partial<OrganizationAssistance>) =>
-  <OrganizationAssistanceSection busy={false} state={{organizationLink: link && {last: 0, running: false, problem: '', ...link},
+  <AssistanceRequest busy={false} state={{organizationLink: link && {last: 0, running: false, problem: '', ...link},
     organizationAssistance: {waiting: false, received: 0, ...assistance}} as unknown as State}/>;
 const said = () => document.body.textContent ?? '';
 const button = (name: string) => [...document.querySelectorAll('button')].find(b => b.textContent === name);
