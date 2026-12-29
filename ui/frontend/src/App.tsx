@@ -1,7 +1,8 @@
 import { hiddenPage } from './lib/page-visibility';
 import { snapshotEvents } from './lib/snapshot-events';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { beginMiniSwitch, enterMiniContent, fitMiniHeight, setMiniFrame } from './lib/mini-switch';
+import { beginMiniSwitch, enterMiniContent, setMiniFrame } from './lib/mini-switch';
+import { followMiniHeight } from './lib/mini-height';
 import { fadeInWindow, fadeOutWindow, pageMotion, playPageMotion, tabsOf } from './lib/page-motion';
 import { LifeBuoy } from 'lucide-react';
 import { isIsletResourcesPanel, isletOfResources, isletResources, isIsletPanel, isIsletSettingsPanel, isletOfSettings, isletSettings, api, viewKeys, onAudio, onBlank, onShutdownAsk, onDisplay, onPointer, onEnvironments, onFiles, onNetwork, onPower, onView, applyAudioUpdate, audioUpdateFromState, type AudioUpdate, type Device, type Panel, type State, type View } from './bridge';
@@ -51,34 +52,6 @@ import { outlinedCards } from './components/vault-page';
 import { isReaderKeys, startScreenReader } from './lib/screen-reader';
 import { statusWords } from './lib/reader-status';
 import { cn } from './lib/utils';
-
-// The height the content of a compact view needs. The view fills the window
-// and its lists scroll within it: the window height, less the free space
-// at the bottom of the view and of its lists, plus what they hide. Every
-// length is measured unrounded: at the zoom of the screen, the window is a
-// fraction of a pixel of the page high, which innerHeight and clientHeight
-// round; mixed with the rest, the measure changed with the height of the
-// window, and the window went up and down a pixel without end.
-function contentHeight() {
-  const main = document.querySelector('main');
-  // The view fills the window: its main, h-dvh, ends at its bottom.
-  let height = main ? main.getBoundingClientRect().bottom : window.innerHeight;
-  const last = main?.lastElementChild;
-  // Negative when the content overflows the view, scrolled or not.
-  if (main && last) height -= main.getBoundingClientRect().bottom - parseFloat(getComputedStyle(main).paddingBottom) - (last.getBoundingClientRect().bottom + main.scrollTop);
-  for (const viewport of document.querySelectorAll('[data-radix-scroll-area-viewport]')) {
-    const content = viewport.firstElementChild;
-    if (content instanceof HTMLElement) height += content.getBoundingClientRect().height - viewport.getBoundingClientRect().height;
-  }
-  // A dialog open over the view, the diagnostic of the network: the window
-  // grows to show it whole, with the margin it keeps around it (DialogContent,
-  // 1rem each side), and shrinks back once it closes.
-  for (const dialog of document.querySelectorAll('[role="dialog"]')) {
-    if (dialog instanceof HTMLElement) height = Math.max(height, dialog.scrollHeight + dialog.offsetHeight - dialog.clientHeight + 32);
-  }
-  // Rounding errors of a hundredth of a pixel do not add a pixel.
-  return Math.ceil(height - 0.01);
-}
 
 // The window shows its last frame again when it is mapped: before it hides,
 // the page shows nothing, and shows the next view once drawn. Only the frame
@@ -336,26 +309,7 @@ export default function App() {
   const ready = !!state;
   useEffect(() => {
     if (view !== 'mini' || !ready) return;
-    let frame = 0, sent = 0;
-    const send = () => {
-      const height = contentHeight();
-      if (height === sent) return;
-      sent = height;
-      fitMiniHeight(height, value => api().FitMini(device, value));
-    };
-    const measure = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(send);
-    };
-    const resize = new ResizeObserver(measure);
-    resize.observe(document.documentElement);
-    const mutation = new MutationObserver(measure);
-    mutation.observe(document.body, {childList: true, subtree: true, characterData: true, attributes: true});
-    // At each opening, the interface waits for this height to show the
-    // window (App.show): sent at once, even unchanged, without waiting for a
-    // frame, which a hidden window does not draw.
-    send();
-    return () => { cancelAnimationFrame(frame); resize.disconnect(); mutation.disconnect(); };
+    return followMiniHeight(value => api().FitMini(device, value));
   }, [view, device, ready, opening]);
   // Another compact view, the window shown: once drawn, it comes in.
   useLayoutEffect(() => {

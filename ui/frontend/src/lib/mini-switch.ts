@@ -43,6 +43,23 @@ export function enterMiniContent(content: HTMLElement | null) {
   content.animate([{opacity: 0, transform: 'translateX(12px)'}, {opacity: 1, transform: 'none'}], {duration, easing});
 }
 
+// Under a menu that overflows the view, the window is taller than it: the
+// frame keeps the height of the view, the rest of the window transparent,
+// until the menu closes and the window has shrunk back.
+let held = false;
+export function holdMiniFrame(view: number, overflows: boolean) {
+  if (!frame || from || animating) { held = false; return; }
+  const height = Math.max(view, minHeight);
+  if (overflows || (held && window.innerHeight > height + 2)) {
+    held = true;
+    const style = `${Math.min(height, window.innerHeight)}px`;
+    if (frame.style.height !== style) frame.style.height = style;
+  } else if (held) {
+    held = false;
+    frame.style.height = '';
+  }
+}
+
 // Fits the window to the height of the view: at once out of a switch, else
 // after or before the frame goes there.
 export function fitMiniHeight(height: number, fit: Fit) {
