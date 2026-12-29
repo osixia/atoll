@@ -136,7 +136,7 @@ function EnvironmentTile({environment: e, state, busy, arranging, run, navigate,
     {extra}
     {move && <EnvironmentMoveMenu id={e.id} state={state} busy={arranging} run={run} members={members} reorder={reorder}/>}
   </EnvironmentMenu>;
-  // Always a border, neutral when there is nothing to say, so that the
+  // Always a border, transparent when there is nothing to say, so that the
   // card keeps its size from one state to the other; as tall as the cards of
   // the settings (IconCard).
   const here = onThisScreen(state, e);

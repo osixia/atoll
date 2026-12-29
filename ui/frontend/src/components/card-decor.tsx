@@ -13,16 +13,15 @@ export function skyOf(e: EnvironmentStatus, opening = false): Sky {
   return e.state === 'off' ? 'night' : 'none';
 }
 
-// The preview and the home page use the same surface. Atoll, it is the
-// translucent pane of the start (--home-card, styles.css), not blurred nor
-// shadowed: the waves drift behind it, and only the drawing takes the colour
-// of the islet; Sober, it is opaque.
+// The preview and the home page use the same surface. Keep the colour
+// strongest under the island, away from the words and controls.
 export function cardSurface(look: HomeCards | undefined, color: string, outlined: boolean) {
   const sober = look === 'sober';
   return {
     ...accent(color),
-    backgroundColor: sober ? 'var(--card)' : 'var(--home-card)',
-    borderColor: outlined ? color : sober ? 'var(--border)' : 'var(--home-card-border)',
+    backgroundColor: sober ? 'var(--card)' : 'color-mix(in oklab, var(--environment) 7%, var(--card))',
+    backgroundImage: sober ? 'none' : 'radial-gradient(ellipse 13rem 9rem at 90% 100%, color-mix(in oklab, var(--environment) 23%, transparent), transparent)',
+    borderColor: outlined ? color : sober ? 'var(--border)' : 'transparent',
   };
 }
 
