@@ -2,8 +2,8 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Building2, CircleCheck, FileCheck, Hourglass, Power, Usb } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
+import { Steps } from '@/components/steps';
 import { Actions, Bare, Heading, StartPanel, useScreenMotion, type SetView, type StartCall, type VaultView } from '@/components/vault-page';
-import { cn } from '@/lib/utils';
 
 // Where the enrollment by a key is, as osixia-atoll-agent says it
 // (cmd/osixia-atoll-ui EnrollmentView): the request to write, its response
@@ -18,6 +18,8 @@ export interface Enrollment { step: 'write' | 'response' | 'applying' | 'ready';
 // computer ready.
 type Screen = 'write' | 'carry' | 'read' | 'applying' | 'ready';
 const order: Screen[] = ['write', 'carry', 'read', 'applying', 'ready'];
+// The steps of the person, the last two being the computer's.
+const stepNames = ['Préparer la clé', 'Porter la clé', 'Rapporter la clé'];
 
 // The code in two groups of four, easier to compare aloud.
 export const spacedCode = (code: string) => code.length === 8 ? `${code.slice(0, 4)} ${code.slice(4)}` : code;
@@ -56,13 +58,9 @@ export function EnrollmentScreen({view, setView, call, otherFile}: {view: VaultV
     });
   };
   const at = screen === 'write' ? 0 : screen === 'carry' ? 1 : 2;
-  const steps = <div className="flex items-center gap-2" aria-hidden>
-    {[0, 1, 2].map(i => <span key={i} className={cn('h-1.5 w-7 rounded-full', i === at ? 'bg-primary' : i < at ? 'bg-primary/45' : 'bg-foreground/15')}/>)}
-    <span className="ml-2 text-sm text-muted-foreground">Étape {at + 1} sur 3</span>
-  </div>;
   const error = enrollment.error && !underWay && <p role="alert" className="mt-6 text-center text-sm text-destructive">{enrollment.error}</p>;
   const working = (words: string) => underWay && <p role="status" className="mt-6 flex items-center justify-center gap-2 text-sm text-muted-foreground"><Spinner/>{words}</p>;
-  return <Bare view={view} organization={view.organization} background={view.background} shutdown={!underWay} setView={setView} center={screen !== 'ready' && screen !== 'applying' && steps}>
+  return <Bare view={view} organization={view.organization} background={view.background} shutdown={!underWay} setView={setView} center={screen !== 'ready' && screen !== 'applying' && <Steps names={stepNames} at={at}/>}>
     <main className="relative flex min-h-0 flex-1 flex-col items-center overflow-auto px-10 pb-16">
       <StartPanel ref={motion} className="my-auto max-w-4xl">
         {screen === 'write' ? <>

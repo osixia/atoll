@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffe
 import { PersonStanding, BatteryWarning, Clock, Fence, FolderLock, Hourglass, KeyRound, Keyboard, LifeBuoy, LockKeyhole, Mail, NotebookPen, Pause, Phone, Power, RectangleEllipsis, RotateCcw, Sailboat, TreePalm, TriangleAlert, User, UserCog, Ticket, Lightbulb, type LucideIcon } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { BatteryCountdown } from '@/components/battery-countdown';
+import { Steps } from '@/components/steps';
 import { StartOffLine } from '@/components/start-off';
 import { BackgroundPicture } from '@/components/background-picture';
 import { Brand } from '@/components/brand';
@@ -433,10 +434,12 @@ function ShutdownDialog({setView, first, locked, disabled, children}: {setView: 
 // screen draws the same lights and waves, in the colours of the person.
 // person: whose colours, else those of view.
 export function Bare({children, view, organization, background, shutdown: canShutdown, setView, framed = true, person, center}: {children: ReactNode; view?: VaultView; organization?: Organization | null; background?: number; shutdown?: boolean; setView?: SetView; framed?: boolean; person?: string; center?: ReactNode}) {
-  const header = <header className="relative z-10 flex h-18 shrink-0 items-center gap-2.5 px-8">
-    <Brand organization={organization}/>
-    {center && <div className="absolute left-1/2 -translate-x-1/2">{center}</div>}
-    <div className="ml-auto flex items-center gap-2">
+  // As the header of the full window: the steps in the middle, where its
+  // tabs are, the brand cut rather than under them.
+  const header = <header className="relative z-10 grid h-18 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-4 px-8">
+    <div className="flex min-w-0"><Brand organization={organization}/></div>
+    <div>{center}</div>
+    <div className="flex items-center justify-end gap-2">
       {view && setView && view.mode !== 'locked' && <AccessibilityChoice view={view} setView={setView} hint="Accessibilité"><Button variant="ghost" size="icon" className={headerRound} aria-label="Accessibilité"><PersonStanding/></Button></AccessibilityChoice>}
       {canShutdown && setView && <ShutdownDialog setView={setView} locked={view?.mode === 'locked'}><Button variant="outline" className={headerLeave}><Power/>Éteindre</Button></ShutdownDialog>}
     </div>
@@ -519,20 +522,15 @@ function Protect({useKey, setUseKey, last, busy, back, next}: {useKey: boolean; 
 const StepIcon = createContext<LucideIcon | null>(null);
 
 // The screen of a series of steps, the first start's or the installation's
-// (install-page.tsx), as the start: at the top, the steps, a line each,
-// those reached to go back to, and where the person is; then
+// (install-page.tsx), as the start: at the top, the steps (Steps), those
+// reached to go back to; then
 // « Accessibilité » and « Éteindre ». busy: nothing to go to, nor to turn
 // off. screen: the ref of the pane that moves between steps. icon: that of
 // the step, in the disc astride its pane. below: under the pane, outside
 // it, the line of the start screen left alone (StartOffLine), at the first
 // start; given, always, for the pane not to be drawn again when it shows.
 export function StepsWindow({view, setView, steps, at, reached, busy, go, screen, icon, below, children}: {view: VaultView; setView: SetView; label?: string; steps: string[]; at: number; reached: number; busy: boolean; go: (to: number) => void; screen: (node: HTMLElement | null) => void; icon: LucideIcon; below?: ReactNode; children: ReactNode}) {
-  const center = steps.length > 1 && <nav aria-label="Étapes" className="flex items-center gap-2">
-    {steps.map((name, i) => <button key={name} type="button" aria-label={name} aria-current={i === at ? 'step' : undefined} disabled={busy || i > reached} onClick={() => go(i)}
-      className={cn('h-1.5 w-7 rounded-full transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default',
-        i === at ? 'bg-primary' : i <= reached ? 'bg-primary/45 hover:bg-primary/70' : 'bg-foreground/15')}/>)}
-    <span className="ml-2 text-sm text-muted-foreground">Étape {at + 1} sur {steps.length}</span>
-  </nav>;
+  const center = steps.length > 1 && <Steps names={steps} at={at} reached={reached} busy={busy} go={go}/>;
   return <Bare view={view} organization={view.organization} background={view.background} shutdown={!busy} setView={setView} center={center}>
     <StepIcon.Provider value={icon}>
       <main className="relative flex min-h-0 flex-1 flex-col items-center overflow-auto px-10 pb-16">
