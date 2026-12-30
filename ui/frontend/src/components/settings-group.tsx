@@ -12,13 +12,14 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 
 // A titled group, its icon before its title, which says at once what it is
 // about; action sits at the right of its title, such as the switch of the
-// whole section; description under the title. bare lays out its own groups
+// whole section, last, in line with those of the rows below; description
+// under the title. bare lays out its own groups
 // and labels (SettingsLabel) instead of a single group.
 export function SettingsSection({icon, title, action, description, bare = false, className, children}: {
   icon?: ReactNode; title?: ReactNode; action?: ReactNode; description?: ReactNode; bare?: boolean; className?: string; children: ReactNode;
 }) {
   return <section className={cn('grid min-w-0 content-start gap-3', className)}>
-    {(title || action) && <div className="flex min-h-8 items-center justify-between gap-2 px-1">
+    {(title || action) && <div className="flex min-h-8 items-center justify-between gap-2 pr-4 pl-1">
       {title && <h2 className="flex items-center gap-2.5 text-lg font-semibold tracking-tight [&_svg]:size-5 [&_svg]:text-muted-foreground">{icon}{title}</h2>}
       {action}
     </div>}

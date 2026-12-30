@@ -1,15 +1,16 @@
 import { isIsletResourcesPanel, isIsletSettingsPanel, isletOfResources, isletOfSettings, type Panel } from '../bridge';
-import { administrationPanels, advancedPanels, trail } from '../navigation';
+import { administrationPanels, advancedPanels, tabOf, tabs, trail } from '../navigation';
 
 // How the full window goes from a page to another, without changing size: the
-// content only moves, the menu, the header and the waves stay. Into a page
-// below (the trail of the header), it comes from the right; back up, from the
-// left; to a page beside, it rises slightly. The tabs of an islet slide in
-// their order, its name and its actions staying (IsletPageLayout). Played
-// with the Web Animations API, on opacity and position only, which the
-// compositor draws; the page can be used at once.
+// content only moves, the menu, the header and the waves stay. From a tab of
+// the header to another, it slides in their order, whatever the pages; within
+// a tab, a card opens into its page, which grows slightly, and back out to
+// the tab, it shrinks slightly; to a page beside, it rises slightly. The tabs
+// of an islet slide in their order, its name and its actions staying
+// (IsletPageLayout). Played with the Web Animations API, on opacity and
+// transform only, which the compositor draws; the page can be used at once.
 
-export type PageMotion = 'forward' | 'back' | 'beside';
+export type PageMotion = 'forward' | 'back' | 'into' | 'out' | 'beside';
 
 const duration = 220;
 const easing = 'cubic-bezier(0.2, 0, 0, 1)';
@@ -17,6 +18,8 @@ const easing = 'cubic-bezier(0.2, 0, 0, 1)';
 const frames: Record<PageMotion, Keyframe> = {
   forward: {opacity: 0, transform: 'translateX(24px)'},
   back: {opacity: 0, transform: 'translateX(-24px)'},
+  into: {opacity: 0, transform: 'scale(0.97)'},
+  out: {opacity: 0, transform: 'scale(1.03)'},
   beside: {opacity: 0, transform: 'translateY(8px)'},
 };
 
@@ -34,8 +37,10 @@ export function tabsOf(panel: Panel): string {
 }
 
 export function pageMotion(from: Panel, to: Panel): PageMotion {
-  if (trail(to).includes(from)) return 'forward';
-  if (trail(from).includes(to)) return 'back';
+  const step = tabs.indexOf(tabOf(to)) - tabs.indexOf(tabOf(from));
+  if (step) return step > 0 ? 'forward' : 'back';
+  if (trail(to).includes(from)) return 'into';
+  if (trail(from).includes(to)) return 'out';
   return 'beside';
 }
 

@@ -1,7 +1,6 @@
-import { Sun, SunDim } from 'lucide-react';
 import { api, type State } from '@/bridge';
 import { NightLightSettings } from '@/components/night-light';
-import { Brightness } from '@/components/pages/screen';
+import { Brightness } from '@/components/brightness';
 import { MiniView } from '@/components/mini-view';
 import { SettingsGroup, SettingsLabel, SettingsRow } from '@/components/settings-group';
 import { IsletText } from '@/components/environment-label';
@@ -43,11 +42,7 @@ export function MiniDisplay({state, busy, run}: {state: State; busy: boolean; ru
       <SettingsGroup>
         {brightnessError && <SettingsRow description={<span className="text-destructive">{brightnessError}</span>}/>}
         {state.display.brightness.present
-          ? <SettingsRow className="gap-3">
-            <SunDim aria-hidden="true" className="size-4 shrink-0 text-muted-foreground"/>
-            <div className="min-w-0 flex-1"><Brightness state={state} busy={busy} run={run} hideLabel/></div>
-            <Sun aria-hidden="true" className="size-4 shrink-0 text-muted-foreground"/>
-          </SettingsRow>
+          ? <SettingsRow className="gap-3"><Brightness state={state} busy={busy} run={run}/></SettingsRow>
           : <SettingsRow description="La luminosité d’un écran externe se règle avec ses propres boutons."/>}
       </SettingsGroup>
     </section>

@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { Brightness } from '@/components/brightness';
 import { ScreenNumber } from '@/components/veil';
 import { ScreensPreview } from '@/components/screens-preview';
 import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/settings-group';
@@ -31,7 +32,7 @@ const alignments = [['top', 'En haut', 0, AlignVerticalJustifyStart], ['center',
 // screen, then the bar of the changes to apply.
 // The backend owns confirmation and restoration even if this page disappears.
 export function DisplaySections({state, busy, run}: {state: State; busy: boolean; run: Run}) {
-  const {outputs: actualOutputs, mirror: actualMirror, outputsError, confirmDeadline} = state.display;
+  const {outputs: actualOutputs, mirror: actualMirror, outputsError, confirmDeadline, brightness, brightnessError} = state.display;
   const baseline = useMemo<DisplayLayout>(() => ({outputs: actualOutputs.map(setting), mirror: actualMirror}), [actualOutputs, actualMirror]);
   // Physical changes invalidate the proposal immediately, including when a
   // monitor is replaced on the same connector or its modes change.
@@ -105,7 +106,8 @@ export function DisplaySections({state, busy, run}: {state: State; busy: boolean
   const cancelDraft = () => { setDraft(null); setLayoutError(''); };
   const several = outputs.length > 1;
   const aligning = !mirror && on.length > 1;
-  // The arrangement, over the whole width; a section per screen after it;
+  // The arrangement, over the whole width; a section per screen after it,
+  // half the width each, or the whole of it for a screen alone;
   // the changes waiting to be applied in a bar kept at the bottom of the
   // window, shown only while there are some, after the rest of the page.
   return <>
@@ -174,11 +176,11 @@ export function DisplaySections({state, busy, run}: {state: State; busy: boolean
   </SettingsSection>
   {outputs.map(o => {
     const number = on.findIndex(output => output.name === o.name) + 1;
-    return <SettingsSection key={o.name} title={<><span className={cn('inline-flex h-6 min-w-6 items-center justify-center rounded-md px-1.5 text-[13px] font-bold tabular-nums',
+    return <SettingsSection key={o.name} bare className={several ? undefined : 'lg:col-span-2'} title={<><span className={cn('inline-flex h-6 min-w-6 items-center justify-center rounded-md px-1.5 text-[13px] font-bold tabular-nums',
         o.enabled ? 'bg-primary/20 text-primary' : 'bg-foreground/10 text-muted-foreground')}>{o.enabled ? number : '–'}</span>{o.label}</>}
       action={<Switch checked={o.enabled} disabled={busy || (o.enabled && on.length === 1)} aria-label={`Utiliser ${o.label}`} onCheckedChange={enabled => change(o.name, {enabled})}/>}>
-      {!o.enabled && <SettingsRow description="Non utilisé."/>}
-      {o.enabled && <>
+      {!o.enabled && <SettingsGroup><SettingsRow description="Non utilisé."/></SettingsGroup>}
+      {o.enabled && <><SettingsGroup>
         <SettingsRow title="Résolution" htmlFor={`${o.name}-mode`}>
           <Select value={String(o.modes.findIndex(m => sameMode(m, o.mode)))} disabled={busy || mirror}
             onValueChange={value => {
@@ -203,6 +205,18 @@ export function DisplaySections({state, busy, run}: {state: State; busy: boolean
           </Select>
         </SettingsRow>
         {mirror && <SettingsRow description="En dupliqué, tous les écrans prennent la même image : repassez en étendu pour régler chacun."/>}
+      </SettingsGroup>
+      {/* Apart from the settings above, which wait for « Appliquer »: the
+          brightness is applied at once. Last, as the control centre has it
+          for a quick change. */}
+      {(!o.builtin || brightnessError || brightness.present) && <SettingsGroup>
+        {!o.builtin ? <SettingsRow title="Luminosité" description="Se règle avec les boutons de l’écran."/>
+          : brightnessError ? <SettingsRow title="Luminosité" description={<span className="text-destructive">{brightnessError}</span>}/>
+          : <SettingsRow className="flex-col items-stretch gap-3 py-3.5">
+            <span aria-hidden="true" className="text-sm font-medium">Luminosité</span>
+            <div className="flex items-center gap-3"><Brightness state={state} busy={busy} run={run}/></div>
+          </SettingsRow>}
+      </SettingsGroup>}
       </>}
     </SettingsSection>;
   })}

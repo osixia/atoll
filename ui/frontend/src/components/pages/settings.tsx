@@ -57,9 +57,9 @@ export function SettingsPage({state, navigate}: {state: State; navigate(panel: P
       <span className="mt-1 text-sm text-balance text-muted-foreground">Code de déverrouillage, verrouillage et apparence</span>
     </TileButton>
     <Tile {...tile('network')} className="lg:col-span-2">Wi-Fi, câble, Internet et réseaux privés</Tile>
-    <Tile {...tile('energy')}>Batterie, économies et extinction de l’écran</Tile>
+    <Tile {...tile('energy')}>Batterie, profil et économies</Tile>
     <Tile {...tile('sound')}>Haut-parleurs, micro et volume</Tile>
-    <Tile {...tile('screen')}>Luminosité, mode nuit et disposition</Tile>
+    <Tile {...tile('screen')}>Luminosité, mode nuit et extinction</Tile>
     <Tile {...tile('devices')}>Clés USB, Bluetooth et caméra</Tile>
     <Tile {...tile('updates')}>Osixia Atoll et vos îlots</Tile>
     <Tile {...tile('input')} className="lg:col-span-2">Disposition du clavier, souris et pavé tactile</Tile>

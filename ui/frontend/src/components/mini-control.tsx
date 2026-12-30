@@ -277,12 +277,12 @@ export function MiniControl({state, busy, run, onEditing}: {state: State; busy: 
   const awakeLeft = useMinutesLeft(state.lock?.stayAwakeUntil ?? 0);
   // Why « Rester allumé » is forbidden now: by the policy, usual or for a
   // public place; by the public place itself, forbidden there without
-  // policy; or by the choice of the person, on the page Énergie.
+  // policy; or by the choice of the person, on the page Mon espace.
   const awake = state.lock?.delays?.find(d => d.name === 'stayAwake');
   const awakeForbidden = !awake ? 'Interdit'
     : awake.limited && !awake.most || state.lock?.public && awake.publicLimited && !awake.publicMost ? 'Interdit ' + setBy(state, awake.limited && !awake.most ? 'stayAwake' : 'stayAwakePublic')
     : state.lock?.public && !awake.publicMinutes ? 'Pas en lieu public'
-    : 'Coupé dans Énergie';
+    : 'Coupé dans Mon espace';
   const toggles = [
     // Without islet on the screen, the network of the computer itself.
     !islet && <QuickLink key="network" target="connection" icon={shieldState && shieldState !== 'off' ? <TunnelShield state={shieldState}/> : <Globe/>} title="Réseau" description={reach}/>,
