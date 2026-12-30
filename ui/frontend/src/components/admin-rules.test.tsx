@@ -63,7 +63,7 @@ test('a bounded setting of the person shows in the administrator mode only, and 
   const run = async (action: () => Promise<void>) => action();
   const personLimits = {portalMinutes: {value: 10, choices: [1, 5, 10]}, backupHours: {value: 24, choices: [1, 24]}};
   const view = (state: object) => render(<TooltipProvider>
-    <PolicyLimitRow state={{personLimits, ...state} as unknown as State} name="portalMinutes" title="Page de connexion au Wi-Fi" description="Temps laissé." label={v => `${v} min`} busy={false} run={run}/>
+    <PolicyLimitRow state={{personLimits, ...state} as unknown as State} name="portalMinutes" title="Temps pour se connecter" description="Temps laissé." label={v => `${v} min`} busy={false} run={run}/>
   </TooltipProvider>);
   const trigger = () => document.querySelector<HTMLButtonElement>('[role=combobox]');
   try {

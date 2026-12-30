@@ -9,6 +9,7 @@ import { returningWords } from '@/components/inputs-returning';
 import { pageTitle, showArchipelago, tabOf, tabs, trail, type Tab } from '@/navigation';
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from '@/components/ui/breadcrumb';
 import { Button } from '@/components/ui/button';
+import { useTabPill } from '@/components/tab-pill';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Brand } from '@/components/brand';
 import { usePersonName } from '@/lib/account-name';
@@ -29,6 +30,8 @@ export function SiteHeader({panel, navigate, state, busy, run}: {
 }) {
   const close = () => void api().Close().catch(() => {});
   const name = usePersonName(state ?? null);
+  const tab = tabOf(panel);
+  const {list, pill} = useTabPill(tab);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('[role="dialog"], [role="alertdialog"]')) close();
@@ -43,11 +46,13 @@ export function SiteHeader({panel, navigate, state, busy, run}: {
     <div className="flex min-w-0 items-center">
       {state ? <PersonMenu state={state} busy={busy} run={run} person={name} navigate={navigate}/> : <Brand/>}
     </div>
-    {/* A click opens the first page of the tab, even from one of its own. */}
-    <Tabs value={tabOf(panel)}>
-      <TabsList className="h-11! rounded-full border border-foreground/15 bg-transparent p-1">
+    {/* A click opens the first page of the tab, even from one of its own.
+        The pill slides from a tab to the next, as the page does. */}
+    <Tabs value={tab}>
+      <TabsList ref={list} className="relative h-11! rounded-full border border-foreground/15 bg-transparent p-1">
+        {pill('rounded-full bg-foreground/12')}
         {tabs.map((tab: Tab) => <TabsTrigger key={tab} value={tab} onClick={event => navigate(tab, event.detail === 0)}
-          className="rounded-full px-5 text-[15px] data-[state=active]:bg-foreground/12 data-[state=active]:shadow-none dark:data-[state=active]:border-transparent dark:data-[state=active]:bg-foreground/12">{pageTitle(tab)}</TabsTrigger>)}
+          className="rounded-full px-5 text-[15px] data-[state=active]:bg-transparent group-data-[variant=default]/tabs-list:data-[state=active]:shadow-none dark:data-[state=active]:border-transparent dark:data-[state=active]:bg-transparent">{pageTitle(tab)}</TabsTrigger>)}
       </TabsList>
     </Tabs>
     <div className="flex min-w-0 items-center justify-end gap-2">

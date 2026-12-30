@@ -6,7 +6,7 @@ import { PolicyLimitRow, PolicyRules, ForbidLock, settingRules } from '@/compone
 import { EthernetDevices, OtherWiFiButton, PortalNotice, secureSummary, toneText, WiFiNetworks, wifiSearching } from '@/components/network-control';
 import { NetworkCertificateSection } from '@/components/network-certificate';
 import { RefreshButton } from '@/components/refresh-button';
-import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/settings-group';
+import { SettingsGroup, SettingsLabel, SettingsRow, SettingsSection } from '@/components/settings-group';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { AddNetwork, HostInternetSection, VPNManagement } from '@/components/vpn-management';
@@ -62,10 +62,10 @@ function AdminSection({state, busy, run}: {state: State; busy: boolean; run: Run
         <FixedAddressRules state={state} busy={busy} run={run}/>
         {/* By Wi-Fi as by cable: a group of its own. */}
         <PolicyRules state={state} busy={busy} run={run} title="Pages de connexion" rules={[
-          {rule: 'portalPages', title: 'Autoriser les pages de connexion des réseaux', description: 'Celles des hôtels ou des gares, à remplir avant d’avoir Internet.', forbidden: !!imposed?.portalPagesOff},
+          {rule: 'portalPages', title: 'Autoriser les pages de connexion', description: 'Celles des hôtels ou des gares, à remplir avant d’avoir Internet.', forbidden: !!imposed?.portalPagesOff},
         ]}>
-          {!imposed?.portalPagesOff && <PolicyLimitRow state={state} busy={busy} run={run} name="portalMinutes" title="Page de connexion au Wi-Fi"
-            description="Temps laissé à cette personne pour se connecter quand un réseau demande de remplir une page." label={value => `${value} min`}/>}
+          {!imposed?.portalPagesOff && <PolicyLimitRow state={state} busy={busy} run={run} name="portalMinutes" title="Temps pour se connecter"
+            description="La page se ferme toute seule au bout de ce temps." label={value => `${value} min`}/>}
         </PolicyRules>
         {vpn && <PolicyRules state={state} busy={busy} run={run} title="Réseaux privés" rules={[
           {rule: 'vpnAssign', title: 'Autoriser à choisir le réseau de chaque îlot', description: 'Ses réseaux privés, le Wi-Fi ou le câble, le réseau local.', forbidden: !!imposed?.vpnAssignOff},
@@ -78,18 +78,22 @@ function AdminSection({state, busy, run}: {state: State; busy: boolean; run: Run
 
 // The fixed addresses, by Wi-Fi as by cable: whether the person enters one,
 // and those the organisation gives, which the administrator may drop unless
-// it locks them for everyone.
+// it locks them for everyone. A group under its small title, as the rules
+// around it (PolicyRules).
 export function FixedAddressRules({state, busy, run}: {state: State; busy: boolean; run: Run}) {
   const locked = lockedForAll(state, 'localAddresses');
-  return <SettingsSection title="Adresses fixes">
-    <SettingsRow htmlFor="own-addresses" title="Autoriser à saisir une adresse fixe"
-      description={locked ? `Réglé ${setBy(state, 'localAddresses')}.` : 'Pour un réseau qui n’en donne pas automatiquement.'}>
-      <Switch id="own-addresses" checked={state.ownAddresses !== false} disabled={busy || locked} onCheckedChange={allowed => void run(() => api().SetOwnAddresses(allowed))}/>
-    </SettingsRow>
-    {state.locked?.fixedAddresses === 'person' && <SettingsRow title="Adresses données par votre organisation" description="Sans elles, cet ordinateur reprend l’adresse que donne chaque réseau, ou celle saisie ici. Seule votre organisation pourra les redonner.">
-      <Button variant="outline" disabled={busy} onClick={() => void run(() => api().DropGivenAddresses())}>Ne plus utiliser</Button>
-    </SettingsRow>}
-  </SettingsSection>;
+  return <div className="grid gap-2">
+    <SettingsLabel>Adresses fixes</SettingsLabel>
+    <SettingsGroup>
+      <SettingsRow htmlFor="own-addresses" title="Autoriser à saisir une adresse fixe"
+        description={locked ? `Réglé ${setBy(state, 'localAddresses')}.` : 'Utile sur un réseau qui n’en donne pas tout seul. Sinon, cet ordinateur garde l’adresse que donne le réseau.'}>
+        <Switch id="own-addresses" checked={state.ownAddresses !== false} disabled={busy || locked} onCheckedChange={allowed => void run(() => api().SetOwnAddresses(allowed))}/>
+      </SettingsRow>
+      {state.locked?.fixedAddresses === 'person' && <SettingsRow title="Adresses données par votre organisation" description="Sans elles, cet ordinateur reprend l’adresse que donne chaque réseau, ou celle saisie ici. Seule votre organisation pourra les redonner.">
+        <Button variant="outline" disabled={busy} onClick={() => void run(() => api().DropGivenAddresses())}>Ne plus utiliser</Button>
+      </SettingsRow>}
+    </SettingsGroup>
+  </div>;
 }
 
 // The Wi-Fi networks around, and those saved out of range; a new search
