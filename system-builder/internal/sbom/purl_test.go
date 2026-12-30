@@ -13,7 +13,7 @@ func TestLibraryPURL(t *testing.T) {
 		{"", "npm", "example", "1", "pkg:npm/example@1"},
 		{"osixia-atoll-vm-net", "vm", "osixia-atoll", "1+dev", "pkg:generic/osixia/osixia-atoll@1%2Bdev"},
 		{"osixia-atoll-vm-net", "vm", "libstdc++6:amd64", "1:2+1", "pkg:deb/debian/libstdc%2B%2B6@1:2%2B1?arch=amd64&distro=forky"},
-		{"osixia-atoll-vm-portal", "vm", "example:all", "1", "pkg:deb/debian/example@1?arch=all&distro=trixie"},
+		{"osixia-atoll-vm-portal", "vm", "example:all", "1", "pkg:deb/debian/example@1?arch=all&distro=forky"},
 	} {
 		c, err := Library(tc.pkg, tc.group, tc.name, tc.version)
 		if err != nil || c.PURL != tc.want {

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"errors"
+	"io"
 	"log"
 	"net/url"
 	"os"
@@ -19,6 +20,8 @@ import (
 const (
 	varsEntry = "/sys/firmware/qemu_fw_cfg/by_name/opt/net.osixia.atoll/vars/raw"
 	varsSize  = 4096
+	// numberSize bounds the number of an opening.
+	numberSize = 64
 	// varsPeriod: fw_cfg tells nothing when the entry changes, which only
 	// happens as a snapshot is restored.
 	varsPeriod = 200 * time.Millisecond
@@ -56,7 +59,7 @@ func parseOpening(b []byte) (opening, error) {
 		return o, errors.New("too long")
 	}
 	first, rest, _ := strings.Cut(string(b), "\n")
-	if first == "" || len(first) > 64 || strings.ContainsAny(first, "= \x00") {
+	if first == "" || len(first) > numberSize || strings.ContainsAny(first, "= \x00") {
 		return o, errors.New("no number")
 	}
 	o.number = first
@@ -86,19 +89,40 @@ func webPage(raw string) bool {
 	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" && !strings.ContainsAny(raw, " \t\r\x00")
 }
 
+// openingStart is the start of the entry at path, its number within: each
+// byte read costs a passage through QEMU, too dear for the whole entry at
+// each period.
+func openingStart(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	b := make([]byte, numberSize+1)
+	n, err := io.ReadFull(f, b)
+	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return nil, err
+	}
+	return b[:n], nil
+}
+
 // waitOpening waits for an opening other than number.
 func waitOpening(number string) opening {
 	var last []byte
 	for ; ; time.Sleep(varsPeriod) {
-		b, err := os.ReadFile(varsEntry)
-		if err != nil || bytes.Equal(b, last) {
+		start, err := openingStart(varsEntry)
+		if err != nil || bytes.Equal(start, last) {
 			if err != nil && last == nil {
 				log.Printf("opening: %v", err)
 				last = []byte{}
 			}
 			continue
 		}
-		last = b
+		b, err := os.ReadFile(varsEntry)
+		if err != nil {
+			continue
+		}
+		last = start
 		o, err := parseOpening(b)
 		if err != nil {
 			log.Printf("opening: %v", err)

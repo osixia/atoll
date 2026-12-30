@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/xml"
 	"errors"
 	"log"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/osixia/atoll/agent/internal/netvm"
+	"github.com/osixia/atoll/agent/internal/sysvm"
 	"github.com/osixia/atoll/contracts/policy"
 )
 
@@ -269,5 +271,54 @@ func TestPortalAddressTellsNoTechnicalError(t *testing.T) {
 	p := &portalVM{display: &isletPilotDisplay{enabled: true}, detected: func() bool { return true }, refused: func() bool { return false }}
 	if err := p.openPage(t.Context(), "file:///etc/passwd"); err == nil || err.Error() != "La page de connexion n’a pas pu s’ouvrir." {
 		t.Fatalf("address: %v", err)
+	}
+}
+
+// The VM starts the kernel and the initramfs of its image, by the arguments
+// of the system VMs; the disk of the image is read-only and out of the
+// snapshot, which goes on the one disk the VM may write.
+func TestPortalStartsItsImage(t *testing.T) {
+	definition := portalDefinition(1, 1)
+	var d struct {
+		Kernel  string `xml:"os>kernel"`
+		Initrd  string `xml:"os>initrd"`
+		Cmdline string `xml:"os>cmdline"`
+		Disks   []struct {
+			Snapshot string `xml:"snapshot,attr"`
+			Driver   struct {
+				Type string `xml:"type,attr"`
+			} `xml:"driver"`
+			Source struct {
+				File string `xml:"file,attr"`
+			} `xml:"source"`
+			ReadOnly *struct{} `xml:"readonly"`
+			Serial   string    `xml:"serial"`
+		} `xml:"devices>disk"`
+		USB []struct {
+			Type  string `xml:"type,attr"`
+			Model string `xml:"model,attr"`
+		} `xml:"devices>controller"`
+		Balloon struct {
+			Model string `xml:"model,attr"`
+		} `xml:"devices>memballoon"`
+	}
+	if err := xml.Unmarshal([]byte(definition), &d); err != nil {
+		t.Fatal(err)
+	}
+	if d.Kernel != "/run/osixia-atoll/vm/portalvm/vmlinuz" || d.Initrd != "/run/osixia-atoll/vm/portalvm/initramfs.cpio" || d.Cmdline != sysvm.KernelArgs {
+		t.Errorf("start: %+v", d)
+	}
+	if len(d.Disks) != 2 {
+		t.Fatalf("disks: %+v", d.Disks)
+	}
+	system, state := d.Disks[0], d.Disks[1]
+	if system.ReadOnly == nil || system.Snapshot != "no" || system.Driver.Type != "raw" || system.Serial != "atoll-system" || system.Source.File != "/run/osixia-atoll/vm/portalvm/system.erofs" {
+		t.Errorf("system: %+v", system)
+	}
+	if state.ReadOnly != nil || state.Snapshot != "internal" || state.Driver.Type != "qcow2" || state.Source.File != "/var/lib/osixia-atoll/portal/state.qcow2" {
+		t.Errorf("state: %+v", state)
+	}
+	if len(d.USB) != 1 || d.USB[0].Type != "usb" || d.USB[0].Model != "none" || d.Balloon.Model != "none" || strings.Contains(definition, "<channel") {
+		t.Error(definition)
 	}
 }

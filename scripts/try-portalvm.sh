@@ -35,8 +35,9 @@ finish() {
 trap finish EXIT
 
 # As the definitions of osixia-atoll-agent and of the tool of islet creation.
-arguments=$(sed -n 's/^const hardened = "\(.*\)" +$/\1/p' agent/internal/sysvm/sysvm.go)$(sed -n 's/^\t"\(slab_nomerge.*\)"$/\1/p' agent/internal/sysvm/sysvm.go)
-[[ $arguments == *lockdown=* && $arguments == *slab_nomerge* ]] || { echo "Kernel arguments not found in agent/internal/sysvm/sysvm.go." >&2; exit 1; }
+hardened=contracts/sysimage/kernel.go
+arguments=$(sed -n 's/^const hardened = "\(.*\)" +$/\1/p' "$hardened")$(sed -n 's/^\t"\(slab_nomerge.*\)"$/\1/p' "$hardened")
+[[ $arguments == *lockdown=* && $arguments == *slab_nomerge* ]] || { echo "Kernel arguments not found in $hardened." >&2; exit 1; }
 cpu=host,vmx=off,svm=off
 [[ $accel == kvm ]] || cpu=max
 vars() { { printf '%s\n' "$(date +%s%N)" "$@"; head -c 4096 /dev/zero | tr '\0' '\n'; } | head -c 4096 >"$work/vars"; }

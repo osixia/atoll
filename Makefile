@@ -148,7 +148,7 @@ release:
 #                    signed with PUBLICATION_KEY, the inventories, the updates
 SYSTEM_WORK ?= bin/system
 SYSTEM_DIR ?= bin/system-release
-SYSTEM_VMS := usbvm vpnvm fwvm netvm btvm convertvm
+SYSTEM_VMS := usbvm vpnvm fwvm netvm btvm convertvm portalvm
 SYSTEM_UPDATE_URL ?= https://updates.atoll.osixia.net
 GUEST_RELEASE ?= $(RELEASE_DIR)
 
@@ -169,7 +169,6 @@ system-packages:
 	cd '$(GUEST_RELEASE)' && cp osixia-atoll-guest-agent osixia-atoll-guest-agent-arm64 osixia-atoll-guest-agent.exe '$(CURDIR)/bin/'
 	cd '$(GUEST_RELEASE)' && cp update-key.pub linux-amd64.atupd linux-arm64.atupd windows-amd64.atupd '$(CURDIR)/bin/guest-updates/'
 	for vm in $(SYSTEM_VMS); do bash scripts/build-$$vm.sh || exit 1; done
-	bash scripts/vm.sh image portal
 	bash scripts/packages.sh
 
 system:

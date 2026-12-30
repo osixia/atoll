@@ -133,16 +133,11 @@ avertit qu’elle n’est pas encore prise en charge. Sans cette variable
 Le [générateur](system-builder/cmd/osixia-atoll-sbom) relève la version Debian,
 les empreintes des fichiers installés par `dh_install`, les modules des exécutables
 Go, les composants npm retenus par la construction de chaque fenêtre et les
-versions fournies avec les images des VM système. Pour le portail, la construction
-relève les paquets Debian installés après la configuration de la VM et vérifie
-la présence de Cage et de Firefox ESR. Reconstruire les images dont le fichier
-`VERSIONS` ne précise pas l’architecture des paquets (`paquet:architecture version`).
-Pour le portail, lancer `scripts/vm.sh image portal` avec un dossier `bin/portal`
-vide. Une image du portail sans `VERSIONS` reste utilisable en développement.
-`scripts/build-portalvm.sh` construit la même VM comme les autres VM système ;
-`scripts/try-portalvm.sh` l’ouvre à part, sans toucher à ce qui est installé.
-Le paquet de publication
-exige un inventaire et vérifie les empreintes du disque et de cet inventaire.
+versions fournies avec les images des VM système. Reconstruire les images dont
+le fichier `VERSIONS` ne précise pas l’architecture des paquets
+(`paquet:architecture version`).
+`scripts/try-portalvm.sh` ouvre à part la VM du portail (`bin/portalvm`), sans
+toucher à ce qui est installé.
 Les licences Go et npm sont
 jointes dans le même dossier de documentation. Conserver le cache des modules
 et la chaîne Go de la compilation jusqu’à la fin de la construction.

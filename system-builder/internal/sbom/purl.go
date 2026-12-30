@@ -17,8 +17,8 @@ func debPURL(vendor, name, version, arch, distro string) string {
 }
 
 // Library uses the version list of a VM (package:architecture) or the
-// module name from the Go or npm build. The portal uses a Debian cloud
-// image (scripts/vm.sh), the other VMs the tree of scripts/sysvm-image.sh.
+// module name from the Go or npm build. All the VMs are made of the Debian forky
+// of scripts/sysvm-image.sh.
 func Library(pkg, group, name, version string) (Component, error) {
 	c := Component{Type: "library", Group: group, Name: name, Version: version}
 	invalid := fmt.Errorf("invalid %s component %q at %q", group, name, version)
@@ -59,13 +59,9 @@ func Library(pkg, group, name, version string) (Component, error) {
 		if !packageName.MatchString(n) || !architecture.MatchString(arch) || !debVersion.MatchString(version) {
 			return Component{}, invalid
 		}
-		distro := "forky"
-		if pkg == "osixia-atoll-vm-portal" {
-			distro = "trixie"
-		}
 		c.Name = n
 		c.Properties = []Property{{"deb:architecture", arch}}
-		c.PURL = debPURL("debian", n, version, arch, distro)
+		c.PURL = debPURL("debian", n, version, arch, "forky")
 	default:
 		return Component{}, invalid
 	}

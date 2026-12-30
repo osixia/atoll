@@ -9,18 +9,20 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/osixia/atoll/contracts/sysimage"
 )
 
 // The browser of islet creation on an Atoll station (ARCHITECTURE.md 12.8):
-// the image of the captive portal VM (scripts/vm.sh image portal), started
-// afresh in its profile "creation" on the network of creation, under a
-// disposable layer, in the window of osixia-atoll-viewer below a banner the
-// host draws. Firefox downloads on a disk of the VM; once a file is
+// the image of the captive portal VM (scripts/build-portalvm.sh), installed
+// with those of the system VMs, started afresh in its profile "creation" on
+// the network of creation, its system read-only and checked by dm-verity, in
+// the window of osixia-atoll-viewer below a banner the host draws. Firefox
+// downloads on a disk of the VM; once a file is
 // complete, the VM writes its bytes on a raw disk, followed by a header of
 // its size and name, and stops. This computer reads only that header,
 // bounded, and gives the file the person downloaded, trusted no more than
@@ -34,24 +36,21 @@ const (
 	browserWidth, browserHeight = 1280, 800
 	browserTimeout              = 3 * time.Hour
 	// headerSize is the end of the file disk, where the VM writes the
-	// header once the file is on the disk (osixia-atoll-export).
+	// header once the file is on the disk (export.go of
+	// cmd/osixia-atoll-portalvm-agent).
 	headerSize  = 4096
 	headerMagic = "osixia-atoll-file 1"
 	// scratchSize holds the downloads of Firefox and their file system.
 	scratchSize = downloadLimit + 1<<30
 	varsEntry   = 4096
+	// browserImage is where the packages install the image.
+	browserImage = "/usr/lib/osixia-atoll/vm/portalvm"
 )
 
 var (
 	ErrNoBrowser     = errors.New("Le navigateur d’Atoll n’est pas installé sur cet ordinateur. Choisissez un fichier déjà téléchargé.")
-	errPortalInUse   = errors.New("La page de connexion d’un réseau est ouverte : fermez-la, puis réessayez.")
 	errBrowserTooBig = errors.New("Ce fichier est trop gros pour un fichier d’installation (plus de 16 Go).")
 )
-
-// imageLocked is the message of QEMU (block/file-posix.c) when another
-// process holds the portal image, the captive portal VM open: its lock of
-// the image, which this tool cannot take beside it.
-var imageLocked = regexp.MustCompile(`Failed to get (shared )?"[a-z ]+" lock`)
 
 // OnAtoll tells whether files come through the browser of creation.
 func OnAtoll(ctx context.Context) bool {
@@ -59,27 +58,17 @@ func OnAtoll(ctx context.Context) bool {
 	return atoll
 }
 
-// portalImage is the disk of the captive portal VM, once built.
-func portalImage() (string, error) {
-	data := os.Getenv("XDG_DATA_HOME")
-	if data == "" {
-		home, _ := os.UserHomeDir()
-		data = filepath.Join(home, ".local", "share")
-	}
-	dir := filepath.Join(data, "osixia-atoll", "vm")
-	disk := filepath.Join(dir, "portal.qcow2")
-	if !regular(disk) {
-		return "", ErrNoBrowser
-	}
-	if _, err := os.Stat(filepath.Join(dir, "portal.ready")); err != nil {
-		return "", ErrNoBrowser
-	}
-	return disk, nil
-}
+// browserFiles are the files of the image of dir that QEMU opens.
+type browserFiles struct{ kernel, initramfs, system string }
 
-func regular(name string) bool {
-	info, err := os.Stat(name)
-	return err == nil && info.Mode().IsRegular() && info.Size() > 0
+// checkBrowser gives the image of dir, its kernel and initramfs checked
+// against their manifest; the VM checks its disk itself.
+func checkBrowser(dir string) (browserFiles, error) {
+	f := browserFiles{filepath.Join(dir, "vmlinuz"), filepath.Join(dir, "initramfs.cpio"), filepath.Join(dir, "system.erofs")}
+	if _, err := os.Stat(f.system); err != nil {
+		return f, err
+	}
+	return f, sysimage.Verify(f.kernel, f.initramfs)
 }
 
 // Browse opens the page at raw in the browser of creation, and returns the
@@ -94,9 +83,10 @@ func (s *Store) Browse(ctx context.Context, raw string, opened func()) (string, 
 	if err != nil {
 		return "", errors.New("Cette adresse est trop longue.")
 	}
-	base, err := portalImage()
+	image, err := checkBrowser(browserImage)
 	if err != nil {
-		return "", err
+		log.Printf("browser: %v", err)
+		return "", ErrNoBrowser
 	}
 	viewer, err := exec.LookPath("osixia-atoll-viewer")
 	if err != nil {
@@ -120,11 +110,7 @@ func (s *Store) Browse(ctx context.Context, raw string, opened func()) (string, 
 		return "", err
 	}
 	defer os.RemoveAll(work)
-	overlay, scratch, file := filepath.Join(work, "system.qcow2"), filepath.Join(work, "downloads.raw"), filepath.Join(work, "file.raw")
-	if out, err := exec.CommandContext(ctx, qemuImg, "create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", base, overlay).CombinedOutput(); err != nil {
-		log.Printf("browser: qemu-img: %v: %s", err, out)
-		return "", ErrNoBrowser
-	}
+	scratch, file := filepath.Join(work, "downloads.raw"), filepath.Join(work, "file.raw")
 	for _, d := range []struct {
 		name string
 		size int64
@@ -144,7 +130,7 @@ func (s *Store) Browse(ctx context.Context, raw string, opened func()) (string, 
 		return "", err
 	}
 	var stderr bytes.Buffer
-	vm := exec.Command(qemuSystem, browserArguments(overlay, scratch, file, varsPath, socket, filepath.Join(run, "console.log"), tap)...)
+	vm := exec.Command(qemuSystem, browserArguments(image, scratch, file, varsPath, socket, filepath.Join(run, "console.log"), tap)...)
 	vm.Stderr = &stderr
 	vm.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGTERM, Setpgid: true}
 	if err := vm.Start(); err != nil {
@@ -177,10 +163,6 @@ func (s *Store) Browse(ctx context.Context, raw string, opened func()) (string, 
 		// Closed by the person: a file already given is kept.
 		byPerson = true
 	case <-stopped:
-		if imageLocked.Match(stderr.Bytes()) {
-			log.Printf("browser: %s", stderr.String())
-			return "", errPortalInUse
-		}
 	}
 	_ = vm.Process.Kill()
 	<-stopped
@@ -301,21 +283,22 @@ func browserBanner(host string) string {
 	return "Page de « " + host + " » — elle vient de ce site, pas d’Osixia Atoll. Téléchargez-y le fichier d’installation : cette fenêtre se fermera toute seule."
 }
 
-// browserArguments gives the command of QEMU: the system of the portal
-// under its disposable layer, the disk of the downloads and that of the
+// browserArguments gives the command of QEMU: the kernel and the system of
+// the portal, read-only, the disk of the downloads and that of the
 // file, the network of creation, a screen shown through SPICE without
 // clipboard nor file transfer, a keyboard and a tablet; no sound, USB,
 // shared folder nor guest channel.
-func browserArguments(system, scratch, file, vars, socket, console, tap string) []string {
+func browserArguments(image browserFiles, scratch, file, vars, socket, console, tap string) []string {
 	return []string{
 		"-name", "Osixia Atoll · navigateur",
-		"-machine", "q35,accel=kvm",
+		"-machine", "q35,accel=kvm,hpet=off",
 		"-cpu", "host,vmx=off,svm=off",
 		"-m", browserMemory, "-smp", "2",
 		"-nodefaults", "-no-user-config", "-no-reboot", "-display", "none",
+		"-kernel", image.kernel, "-initrd", image.initramfs, "-append", sysimage.KernelArgs,
 		"-fw_cfg", "name=opt/net.osixia.atoll/vars,file=" + escapeOption(vars),
-		"-drive", "if=none,id=system,format=qcow2,cache=writeback,discard=unmap,file=" + escapeOption(system),
-		"-device", "virtio-blk-pci,drive=system,bootindex=1",
+		"-drive", "if=none,id=system,format=raw,readonly=on,file=" + escapeOption(image.system),
+		"-device", "virtio-blk-pci,drive=system,serial=atoll-system",
 		"-drive", "if=none,id=downloads,format=raw,cache=writeback,discard=unmap,file=" + escapeOption(scratch),
 		"-device", "virtio-blk-pci,drive=downloads,serial=osixia-atoll-scratch",
 		"-drive", "if=none,id=file,format=raw,cache=writeback,file=" + escapeOption(file),

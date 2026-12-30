@@ -1,2 +1,5 @@
-bin/portal/portal.qcow2 usr/lib/osixia-atoll/vm/portal/
-bin/portal/SHA256SUMS usr/lib/osixia-atoll/vm/portal/
+bin/portalvm/vmlinuz usr/lib/osixia-atoll/vm/portalvm/
+bin/portalvm/initramfs.cpio usr/lib/osixia-atoll/vm/portalvm/
+bin/portalvm/SHA256SUMS usr/lib/osixia-atoll/vm/portalvm/
+bin/portalvm/VERSIONS usr/lib/osixia-atoll/vm/portalvm/
+bin/portalvm/system.erofs usr/lib/osixia-atoll/vm/portalvm/

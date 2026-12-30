@@ -43,7 +43,7 @@ construction. En développement, la propriété `osixia:inventory` vaut
 
 Le champ `purl` suit [ECMA-427](https://ecma-international.org/publications-and-standards/standards/ecma-427/).
 Les paquets du système et des VM utilisent `pkg:deb`, avec `arch` et `distro`
-(`trixie` pour le portail, `forky` ailleurs). Les paquets Atoll et les binaires
+(`forky`). Les paquets Atoll et les binaires
 issus de la reconstruction d’OSTree portent `pkg:deb/osixia/`. Les modules Go
 utilisent `pkg:golang`, les composants npm `pkg:npm` et la version d’Atoll
 dans les initramfs `pkg:generic/osixia/osixia-atoll`.
@@ -264,10 +264,8 @@ Garder les variables UEFI et l’état du TPM entre les démarrages. Exposer
 la virtualisation imbriquée et un IOMMU à la VM. Pour cet essai, QEMU prend
 `-enable-kvm -cpu host -machine q35,kernel-irqchip=split -device intel-iommu,intremap=on,caching-mode=on`.
 
-Dans une copie propre, préparer les binaires et les images des six VM
-système comme pour `make dev`, y compris `bash scripts/vm.sh image portal`.
-Pour cet essai, partir d’un `bin/portal` vide afin de produire une image
-QCOW2 compressée. Le script réutilise toute image déjà présente.
+Dans une copie propre, préparer les binaires et les images des sept VM
+système comme pour `make dev` (`scripts/build-*vm.sh`), portail compris.
 Construire les paquets ensemble, puis l’ISO avec une clé réservée aux essais.
 
 ```bash

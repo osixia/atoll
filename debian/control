@@ -87,7 +87,8 @@ Package: osixia-atoll-vm-portal
 Architecture: amd64
 Depends: ${misc:Depends}, osixia-atoll-agent (>= ${osixia:Minimum}), osixia-atoll-vm-fw (>= ${osixia:Minimum})
 Description: Osixia Atoll, image of the captive portal VM
- The disk of the VM that shows the pages of captive portals.
+ The kernel, initramfs and disk of the VM that shows the pages of captive
+ portals, and of the browser of islet creation.
 
 Package: osixia-atoll-ui
 Architecture: amd64

@@ -1,4 +1,8 @@
-package sysvm
+// Package sysimage is how an image of a system VM starts, wherever it is
+// (ARCHITECTURE.md 11.6.1): its files checked against their manifest, its
+// kernel hardened by its arguments. osixia-atoll-agent starts the system VMs
+// by it, the tool of islet creation its browser (ARCHITECTURE.md 12.8).
+package sysimage
 
 import (
 	"bufio"
@@ -15,12 +19,12 @@ import (
 // initramfs (scripts/sysvm-image.sh), as sha256sum writes them.
 const Manifest = "SHA256SUMS"
 
-// VerifyImage checks kernel and initramfs against the manifest beside them:
+// Verify checks kernel and initramfs against the manifest beside them:
 // the VM starts only from the bytes built. The manifest lies beside the
 // image, root's alone: this stops a change of the image, not of both; the
 // signature of the product will (ARCHITECTURE.md 11.6.1).
-func VerifyImage(kernel, initramfs string) error {
-	want, err := readManifest(filepath.Join(filepath.Dir(kernel), Manifest))
+func Verify(kernel, initramfs string) error {
+	want, err := ReadManifest(filepath.Join(filepath.Dir(kernel), Manifest))
 	if err != nil {
 		return err
 	}
@@ -40,7 +44,8 @@ func VerifyImage(kernel, initramfs string) error {
 	return nil
 }
 
-func readManifest(path string) (map[string]string, error) {
+// ReadManifest gives the SHA-256 of each file of a manifest, by its name.
+func ReadManifest(path string) (map[string]string, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err

@@ -44,6 +44,23 @@ func TestParseOpening(t *testing.T) {
 	}
 }
 
+// Each period reads the number of the opening, not the whole entry.
+func TestOpeningStart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "vars")
+	write(t, path, "42\nprofile=portal\n"+strings.Repeat("\n", varsSize))
+	b, err := openingStart(path)
+	if err != nil || len(b) != numberSize+1 || !strings.HasPrefix(string(b), "42\n") {
+		t.Fatalf("%q %v", b, err)
+	}
+	write(t, path, "42\n")
+	if b, err := openingStart(path); err != nil || string(b) != "42\n" {
+		t.Fatalf("%q %v", b, err)
+	}
+	if _, err := openingStart(path + "-missing"); err == nil {
+		t.Fatal("no entry accepted")
+	}
+}
+
 // Both profiles have their policies, which Firefox would pass over whole if
 // they were not valid.
 func TestPolicies(t *testing.T) {
@@ -54,6 +71,10 @@ func TestPolicies(t *testing.T) {
 		}
 		if p.Policies["PasswordManagerEnabled"] != false || p.Policies["ExtensionSettings"] == nil {
 			t.Errorf("%s: %v", profile, p.Policies)
+		}
+		// All the extensions are refused, but the one that is its French.
+		if e, _ := json.Marshal(p.Policies["ExtensionSettings"]); string(e) != `{"*":{"installation_mode":"blocked"},"langpack-fr@firefox-esr.mozilla.org":{"installation_mode":"allowed"}}` {
+			t.Errorf("%s: extensions %s", profile, e)
 		}
 	}
 }

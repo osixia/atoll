@@ -3,6 +3,7 @@ package builder
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"net/http"
@@ -16,6 +17,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/osixia/atoll/contracts/sysimage"
 )
 
 func TestCheckURL(t *testing.T) {
@@ -211,9 +214,10 @@ func TestBrowserVars(t *testing.T) {
 // The browser VM has its disks, the network of the agent and a screen, and
 // nothing else.
 func TestBrowserArguments(t *testing.T) {
-	args := browserArguments("/s,ys", "/d", "/f", "/v", "/run/spice.sock", "/c", "at-env3")
+	args := browserArguments(browserFiles{"/k", "/i", "/s,ys"}, "/d", "/f", "/v", "/run/spice.sock", "/c", "at-env3")
 	for _, want := range []string{"tap,model=virtio-net-pci,ifname=at-env3,script=no,downscript=no", "virtio-blk-pci,drive=file,serial=osixia-atoll-file",
-		"if=none,id=system,format=qcow2,cache=writeback,discard=unmap,file=/s,,ys", "none"} {
+		"if=none,id=system,format=raw,readonly=on,file=/s,,ys", "virtio-blk-pci,drive=system,serial=atoll-system",
+		"virtio-blk-pci,drive=downloads,serial=osixia-atoll-scratch", "/k", "/i", sysimage.KernelArgs, "none"} {
 		if !slices.Contains(args, want) {
 			t.Errorf("missing %q", want)
 		}
@@ -221,5 +225,32 @@ func TestBrowserArguments(t *testing.T) {
 	joined := strings.Join(args, " ")
 	if !strings.Contains(joined, "disable-copy-paste=on") || strings.Contains(joined, "user,") || strings.Contains(joined, "usb") || strings.Contains(joined, "audio") {
 		t.Fatal(joined)
+	}
+}
+
+// The browser starts only from the image as built.
+func TestCheckBrowser(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, content string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := checkBrowser(dir); err == nil {
+		t.Fatal("no image accepted")
+	}
+	write("vmlinuz", "kernel")
+	write("initramfs.cpio", "initramfs")
+	write(sysimage.Manifest, fmt.Sprintf("%x  vmlinuz\n%x  initramfs.cpio\n", sha256.Sum256([]byte("kernel")), sha256.Sum256([]byte("initramfs"))))
+	if _, err := checkBrowser(dir); err == nil {
+		t.Fatal("an image without its disk accepted")
+	}
+	write("system.erofs", "system")
+	if f, err := checkBrowser(dir); err != nil || f.system != filepath.Join(dir, "system.erofs") {
+		t.Fatal(f, err)
+	}
+	write("initramfs.cpio", "another")
+	if _, err := checkBrowser(dir); err == nil {
+		t.Fatal("an altered image accepted")
 	}
 }

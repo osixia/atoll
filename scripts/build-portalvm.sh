@@ -9,9 +9,7 @@
 # of islet creation runs the same image in its own profile (ARCHITECTURE.md
 # 12.8).
 #
-# scripts/try-portalvm.sh opens a page in it. osixia-atoll-agent still runs
-# the image of scripts/vm.sh image portal.
-#
+# scripts/try-portalvm.sh opens a page in it, apart from osixia-atoll-agent.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/sysvm-image.sh

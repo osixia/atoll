@@ -109,7 +109,7 @@ make build
 sysvm_hold
 # A requested refresh is complete. Each image reuses this same tree.
 unset SYSVM_REFRESH
-for vm in usbvm vpnvm fwvm netvm btvm convertvm; do
+for vm in usbvm vpnvm fwvm netvm btvm convertvm portalvm; do
 	fingerprint=$(sysvm_fingerprint "$vm")
 	if sysvm_current "$vm" "$fingerprint"; then
 		echo "== $vm : déjà à jour"
@@ -121,10 +121,6 @@ for vm in usbvm vpnvm fwvm netvm btvm convertvm; do
 	fi
 done
 sysvm_release
-
-# The portal image goes into its package with the others.
-echo "== Préparation du portail de connexion"
-bash scripts/vm.sh image portal
 
 # package_state PACKAGE: current when each file its debian/PACKAGE.install
 # takes is the same installed (ARCHITECTURE.md 13.3); absent when one is

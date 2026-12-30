@@ -131,7 +131,7 @@ const CompactGap = 4
 // environments (cmd/osixia-atoll-viewer, ARCHITECTURE.md 9.4).
 func PortalTitle(output string) string { return "Osixia Atoll · Portail captif · " + output }
 
-// The screen of the portal VM (scripts/vm.sh), in its pixels, and the
+// The screen of the portal VM (managed_portal.go), in its pixels, and the
 // banner above it, of the height of the bars.
 const PortalWidth, PortalHeight, PortalBanner = 1280, 800, Height
 

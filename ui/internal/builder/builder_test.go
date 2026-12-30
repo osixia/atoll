@@ -219,25 +219,6 @@ func TestFreeBytes(t *testing.T) {
 	}
 }
 
-// The portal image held by another QEMU, as QEMU says it; a word that only
-// holds "lock", such as "block" or "clock", is not.
-func TestImageLocked(t *testing.T) {
-	for _, text := range []string{
-		`qemu-system-x86_64: -drive file=system.qcow2,if=virtio: Failed to get "write" lock` + "\nIs another process using the image [portal.qcow2]?\n",
-		`qemu-system-x86_64: -drive file=system.qcow2: Failed to get shared "write" lock`,
-		`Failed to get "consistent read" lock`,
-	} {
-		if !imageLocked.MatchString(text) {
-			t.Errorf("not seen: %q", text)
-		}
-	}
-	for _, text := range []string{"qemu-system-x86_64: block device not found", "clock skew", "Failed to lock byte 100"} {
-		if imageLocked.MatchString(text) {
-			t.Errorf("seen: %q", text)
-		}
-	}
-}
-
 func TestTooLittle(t *testing.T) {
 	dir := t.TempDir()
 	if _, short := tooLittle(dir, 1); short {

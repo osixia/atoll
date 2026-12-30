@@ -30,15 +30,25 @@ import (
 
 // The captive portal VM, piloted by osixia-atoll-agent in qemu:///system
 // (ARCHITECTURE.md 9.4): a browser alone, under an account of its own, on
-// its image installed with those of the system VMs and an overlay of the
-// agent, which holds the snapshot taken with the browser started, restored
-// at each opening. The agent chooses the address, that of the test of the
-// policy; the interface only opens and closes the page.
+// its image installed with those of the system VMs (scripts/build-portalvm.sh).
+// The kernel and the initramfs are checked against their manifest before
+// each start, and the VM checks its disk, read-only, by dm-verity. A disk of
+// its own, empty for the VM, only holds the snapshot taken with the browser
+// started, restored at each opening. The agent chooses the address, that of
+// the test of the policy; the interface only opens and closes the page.
 const (
 	portalAccount  = "osixia-atoll-portal"
-	portalImageDir = "/run/osixia-atoll/vm/portal"
+	portalImageDir = "/run/osixia-atoll/vm/portalvm"
 	portalStore    = "/var/lib/osixia-atoll/portal"
 	portalRuntime  = "/run/osixia-atoll/portal"
+	// portalState is the disk of the snapshot, the only one of the VM that
+	// QEMU may write.
+	portalState = portalStore + "/state.qcow2"
+	// The files of the image: portalSystem is an EROFS of the browser and its
+	// dm-verity hash tree, found by the VM by the serial of its disk.
+	portalKernel    = portalImageDir + "/vmlinuz"
+	portalInitramfs = portalImageDir + "/initramfs.cpio"
+	portalSystem    = portalImageDir + "/system.erofs"
 	// portalBuild bounds the first start, until the browser is idle.
 	portalBuild = 5 * time.Minute
 	// portalVars is the size of the fw_cfg entry the VM reads, that of its
@@ -98,13 +108,16 @@ func (p *portalVM) account() (uid, gid int, err error) {
 	return uid, gid, nil
 }
 
-// installed is the fingerprint of the image installed, empty without one.
+// portalInstalled is the fingerprint of the image installed, its disk
+// included, nil when one of its files is missing.
 func portalInstalled() []byte {
-	sums, err := os.ReadFile(filepath.Join(portalImageDir, "SHA256SUMS"))
-	if err != nil {
-		return nil
+	for _, f := range []string{portalKernel, portalInitramfs, portalSystem} {
+		if _, err := os.Stat(f); err != nil {
+			return nil
+		}
 	}
-	if _, err := os.Stat(filepath.Join(portalImageDir, "portal.qcow2")); err != nil {
+	sums, err := os.ReadFile(filepath.Join(portalImageDir, sysvm.Manifest))
+	if err != nil {
 		return nil
 	}
 	return sums
@@ -121,7 +134,8 @@ func portalAddress(raw string) (string, error) {
 }
 
 // portalOpening is the entry of an opening: a number of its own, then one
-// line name=value each, then new lines up to its size (scripts/vm.sh).
+// line name=value each, then new lines up to its size
+// (vars.go of cmd/osixia-atoll-portalvm-agent).
 func portalOpening(number string, vars [][2]string) ([]byte, error) {
 	var b bytes.Buffer
 	b.WriteString(number + "\n")
@@ -149,7 +163,9 @@ func portalDefinition(uid, gid int) string {
   <vcpu>2</vcpu>
   <os>
     <type arch='x86_64' machine='q35'>hvm</type>
-    <boot dev='hd'/>
+    <kernel>%s</kernel>
+    <initrd>%s</initrd>
+    <cmdline>%s</cmdline>
   </os>
   <features><acpi/><apic/></features>
   <cpu mode='host-passthrough'><feature policy='disable' name='vmx'/><feature policy='disable' name='svm'/></cpu>
@@ -162,10 +178,18 @@ func portalDefinition(uid, gid int) string {
     <entry name='opt/net.osixia.atoll/vars' file='%s'/>
   </sysinfo>
   <devices>
-    <disk type='file' device='disk'>
-      <driver name='qemu' type='qcow2' cache='none' discard='unmap'/>
+    <disk type='file' device='disk' snapshot='no'>
+      <driver name='qemu' type='raw'/>
       <source file='%s'><seclabel model='dac' relabel='no'/></source>
       <target dev='vda' bus='virtio'/>
+      <readonly/>
+      <serial>atoll-system</serial>
+    </disk>
+    <disk type='file' device='disk' snapshot='internal'>
+      <driver name='qemu' type='qcow2' cache='none' discard='unmap'/>
+      <source file='%s'><seclabel model='dac' relabel='no'/></source>
+      <target dev='vdb' bus='virtio'/>
+      <serial>atoll-state</serial>
     </disk>
     <controller type='usb' model='none'/>
     <interface type='ethernet'>
@@ -189,7 +213,7 @@ func portalDefinition(uid, gid int) string {
     <serial type='pty'><log file='%s' append='off'/></serial>
   </devices>
 </domain>
-`, portalDomain, portalMemoryMiB, sysvm.ClockXML, uid, gid, filepath.Join(portalRuntime, "vars"), filepath.Join(portalStore, "portal.qcow2"),
+`, portalDomain, portalMemoryMiB, portalKernel, portalInitramfs, sysvm.KernelArgs, sysvm.ClockXML, uid, gid, filepath.Join(portalRuntime, "vars"), portalSystem, portalState,
 		fwvm.PortalTap, filepath.Join(portalStore, "console.log"))
 }
 
@@ -211,11 +235,15 @@ func portalWriteVars(vars [][2]string) error {
 }
 
 // built makes the VM and its snapshot when there are none, or when the
-// image installed changed: its overlay goes, with what it held.
+// image installed changed. The kernel and the initramfs are checked each
+// time: they start the VM, and QEMU opens them again to restore it.
 func (p *portalVM) built(ctx context.Context) error {
 	image := portalInstalled()
 	if image == nil {
 		return errors.New("no portal image")
+	}
+	if err := sysvm.VerifyImage(portalKernel, portalInitramfs); err != nil {
+		return err
 	}
 	uid, gid, err := p.account()
 	if err != nil {
@@ -236,15 +264,14 @@ func (p *portalVM) built(ctx context.Context) error {
 	_, _ = sysvm.Virsh(ctx, nil, "destroy", portalDomain)
 	_, _ = sysvm.Virsh(ctx, nil, "undefine", portalDomain, "--snapshots-metadata")
 	_ = os.Remove(stamp)
-	overlay := filepath.Join(portalStore, "portal.qcow2")
-	_ = os.Remove(overlay)
-	cmd := exec.CommandContext(ctx, "/usr/bin/qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", filepath.Join(portalImageDir, "portal.qcow2"), overlay)
+	_ = os.Remove(portalState)
+	cmd := exec.CommandContext(ctx, "/usr/bin/qemu-img", "create", "-q", "-f", "qcow2", portalState, "1M")
 	cmd.Env, cmd.Dir = []string{"LC_ALL=C"}, "/"
 	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("overlay: %w: %.200s", err, out)
+		return fmt.Errorf("disk of the snapshot: %w: %.200s", err, out)
 	}
 	console := filepath.Join(portalStore, "console.log")
-	for _, f := range []string{overlay, console} {
+	for _, f := range []string{portalState, console} {
 		file, err := os.OpenFile(f, os.O_WRONLY|os.O_CREATE|syscall.O_NOFOLLOW, 0o600)
 		if err != nil {
 			return err
@@ -379,8 +406,8 @@ func (p *portalVM) openPage(ctx context.Context, address string) error {
 	return nil
 }
 
-// close stops the VM: what the page left goes with its overlay at the
-// next restore.
+// close stops the VM: what the page left goes with its memory, and the next
+// restore puts its one writable disk back as it was.
 func (p *portalVM) close(result string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()

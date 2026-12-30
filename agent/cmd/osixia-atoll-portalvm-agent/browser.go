@@ -27,6 +27,10 @@ const (
 	// browserID is the account of the browser, which the disk names browser
 	// (scripts/build-portalvm.sh).
 	browserID = "64001"
+	// blankPage is what the browser shows until an opening has a page.
+	// Before about:blank, it puts the keyboard in its address bar, hidden in
+	// a kiosk, and leaves it there once the page opens.
+	blankPage = "data:text/html,"
 )
 
 // browserEnv is the environment of what runs under the account of the
@@ -64,7 +68,28 @@ func (s *session) start() {
 	go keep(func() *exec.Cmd { return again(bus) })
 	waitFile(seatSocket, 10*time.Second)
 	waitFile(runtimeDir+"/bus", 10*time.Second)
+	if err := learnLanguage(); err != nil {
+		log.Printf("language of the browser: %v", err)
+	}
 	go keep(s.browser)
+}
+
+// learnLanguage runs the browser once without a screen: it finds its French
+// as it starts on a new profile, too late for its own words, which are in
+// English until it starts again.
+func learnLanguage() error {
+	ctx, cancel := context.WithTimeout(context.Background(), learnWait)
+	defer cancel()
+	picture := homeDir + "/first.png"
+	base := asBrowser(firefox, "--headless", "--screenshot", picture, blankPage)
+	cmd := exec.CommandContext(ctx, base.Path, base.Args[1:]...)
+	cmd.Env, cmd.Dir, cmd.SysProcAttr = base.Env, base.Dir, base.SysProcAttr
+	cmd.SysProcAttr.Setpgid = true
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.Stdout, cmd.Stderr = vminit.Console(), vminit.Console()
+	err := cmd.Run()
+	_ = os.Remove(picture)
+	return err
 }
 
 // browser is the browser in its kiosk, on the page of the opening: one that
@@ -75,7 +100,7 @@ func (s *session) browser() *exec.Cmd {
 	page := s.page
 	s.mu.Unlock()
 	if page == "" {
-		page = "about:blank"
+		page = blankPage
 	} else {
 		log.Print("page given to the browser")
 	}
@@ -127,6 +152,9 @@ func waitFile(path string, wait time.Duration) {
 	}
 	log.Printf("%s did not appear", path)
 }
+
+// learnWait bounds the first start of the browser, without a screen.
+const learnWait = 30 * time.Second
 
 // openTry bounds one request to the browser, openWait all those of an
 // opening.

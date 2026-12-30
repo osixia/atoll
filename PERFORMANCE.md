@@ -148,17 +148,23 @@ Sur les deux installations UEFI en VM, `du -sh` mesure 3,0 Mio pour `/usr/lib/lo
 
 Dans la VM KVM de 7 Gio installée depuis l’ISO de développement, la restauration de l’initramfs de 38 505 956 octets occupe 129 Mio dans `/run/initramfs` (mesure par `du -sh` après extraction). Cette allocation a lieu à l’arrêt. Un contrôle dans le dernier crochet de dracut a confirmé la disparition de `dm-0` avant la mise hors tension.
 
-## Image du portail dans l’ISO de développement (20 décembre 2026)
+## VM du portail captif (30 décembre 2026)
 
-Deux installations UEFI en VM KVM (4 processeurs virtuels, 7 Gio, disque vierge de 40 Gio, démarrage sécurisé et TPM virtuel). Même contenu du disque virtuel du portail vérifié avec `qemu-img compare`. Une conversion avec `qemu-img convert -c` a pris 55 s sur le poste de développement.
+Image de `scripts/build-portalvm.sh`, essayée par `TestPortalBootImage` et `scripts/try-portalvm.sh` : QEMU sans libvirt, 2 processeurs virtuels, 2 048 Mio, page servie par l’ordinateur. Trois premiers démarrages et six ouvertures. L’image d’avant, un disque QCOW2 Debian avec systemd, n’a pas été mesurée de la même façon ; seules les tailles se comparent.
 
-| Taille en octets | QCOW2 initial | QCOW2 compressé |
-| --- | ---: | ---: |
-| Image du portail | 2 459 762 688 | 1 049 624 576 |
-| Paquet Debian du portail | 938 421 798 | 1 034 230 602 |
-| ISO complète | 4 468 123 648 | 4 292 618 240 |
+| Mesure | Valeur |
+| --- | ---: |
+| Disque, arbre dm-verity compris | 220 262 400 octets (avant, compressé : 1 049 624 576) |
+| Noyau et initramfs | 17 502 329 octets |
+| Paquet Debian | 187 788 998 octets (avant : 1 034 230 602) |
+| Premier démarrage, jusqu’à la VM prête pour l’instantané | 10,3 à 17,9 s |
+| Prise de l’instantané | 0,8 s |
+| Place de l’instantané | 795 Mio |
+| Page demandée après restauration | 0,8 à 0,9 s |
+| Mémoire résidente de QEMU au premier démarrage | 2 121 à 2 123 Mio |
+| Mémoire résidente de QEMU, page ouverte puis utilisée | 924 à 1 063 Mio |
 
-Les ISO ont des versions différentes. Sur la première, la lecture à froid par composefs a échoué deux fois au premier accès au portail, une fois par démarrage. Sur la seconde, les six contrôles SHA-256 sont passés dès le premier accès, celui du portail aussi après vidage des caches de la VM. Cet essai ne mesure pas le coût de décompression pendant la navigation.
+Consommation de QEMU, page blanche au repos et sans réseau, en part d’un processeur : 27 à 39 % quand la VM relisait en entier, cinq fois par seconde, les 4 096 octets de l’ouverture dans `fw_cfg` et que Firefox préparait d’avance sa page de nouvel onglet ; 9 à 14 % depuis qu’elle n’en lit que le début et que cette page est coupée. Avec Internet, Firefox met à jour ses listes pendant les premières minutes, par pointes jusqu’à un processeur.
 
 ## Second déploiement OSTree sur Atoll démarré (16 décembre 2026)
 

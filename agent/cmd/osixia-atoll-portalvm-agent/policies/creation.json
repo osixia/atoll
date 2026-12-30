@@ -6,8 +6,12 @@
   "OverrideFirstRunPage": "", "OverridePostUpdatePage": "",
   "PasswordManagerEnabled": false, "OfferToSaveLogins": false, "DisableFormHistory": true,
   "AutofillAddressEnabled": false, "AutofillCreditCardEnabled": false,
-  "ExtensionSettings": {"*": {"installation_mode": "blocked"}},
+  "ExtensionSettings": {
+    "*": {"installation_mode": "blocked"},
+    "langpack-fr@firefox-esr.mozilla.org": {"installation_mode": "allowed"}
+  },
   "DNSOverHTTPS": {"Enabled": false, "Locked": true},
+  "NewTabPage": false,
   "HttpsOnlyMode": "force_enabled", "RequestedLocales": ["fr"],
   "CaptivePortal": false,
   "Permissions": {

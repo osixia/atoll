@@ -10,13 +10,15 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/osixia/atoll/contracts/sysimage"
 )
 
 // ImageVersion identifies the installed kernel/initramfs pair from its local
 // manifest. This is not a running-image attestation; VerifyImage still alone
 // controls admission at boot. No string supplied by a guest is used.
 func ImageVersion(kernel, initramfs string) string {
-	sums, err := readManifest(filepath.Join(filepath.Dir(kernel), Manifest))
+	sums, err := sysimage.ReadManifest(filepath.Join(filepath.Dir(kernel), Manifest))
 	if err != nil {
 		return ""
 	}
@@ -56,7 +58,7 @@ var (
 // ImageVersion.
 func ReadVersions(kernel string) (string, []Tool, error) {
 	dir := filepath.Dir(kernel)
-	sums, err := readManifest(filepath.Join(dir, Manifest))
+	sums, err := sysimage.ReadManifest(filepath.Join(dir, Manifest))
 	if err != nil {
 		return "", nil, err
 	}

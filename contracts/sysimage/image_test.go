@@ -1,4 +1,4 @@
-package sysvm
+package sysimage
 
 import (
 	"crypto/sha256"
@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-func TestVerifyImage(t *testing.T) {
+func TestVerify(t *testing.T) {
 	dir := t.TempDir()
 	manifest := ""
 	for _, f := range []string{"vmlinuz", "initramfs.cpio"} {
@@ -24,19 +24,19 @@ func TestVerifyImage(t *testing.T) {
 		t.Fatal(err)
 	}
 	kernel, initramfs := filepath.Join(dir, "vmlinuz"), filepath.Join(dir, "initramfs.cpio")
-	if err := VerifyImage(kernel, initramfs); err != nil {
+	if err := Verify(kernel, initramfs); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(initramfs, []byte("another init"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := VerifyImage(kernel, initramfs); err == nil {
+	if err := Verify(kernel, initramfs); err == nil {
 		t.Fatal("an altered image starts")
 	}
 	if err := os.Remove(filepath.Join(dir, Manifest)); err != nil {
 		t.Fatal(err)
 	}
-	if err := VerifyImage(kernel, initramfs); err == nil {
+	if err := Verify(kernel, initramfs); err == nil {
 		t.Fatal("an image without manifest starts")
 	}
 }

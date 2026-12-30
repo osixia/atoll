@@ -16,12 +16,12 @@ import (
 	"time"
 )
 
-// portalID names the captive portal VM, osixia-atoll-portal of scripts/vm.sh.
+// portalID names the captive portal VM, osixia-atoll-portal of osixia-atoll-agent.
 const portalID = "portal"
 
 // Portal opens the page of a captive portal in its VM (ARCHITECTURE.md 9.4):
 // a component of the product, not an environment. Each opening restores the
-// snapshot of the VM taken with Firefox alone started (scripts/vm.sh), in a
+// snapshot of the VM taken with Firefox alone started (managed_portal.go), in a
 // few seconds, and has it open the address of the policy, in the window of
 // osixia-atoll-viewer under a warning banner drawn by the host. The page closes
 // with the button of the banner, at the policy deadline, or by Close;
@@ -36,7 +36,7 @@ type Portal struct {
 	OnClose func()
 	// URL is the address the browser opens, that of the captive portal test
 	// of the policy, which a portal redirects to its sign-in page; QEMU gives
-	// it to the VM through fw_cfg (opt/net.osixia.atoll/url, scripts/vm.sh).
+	// it to the VM through fw_cfg (opt/net.osixia.atoll/vars, managed_portal.go).
 	URL string
 	// Tap gives the tap of the agent the portal VM goes out on, behind its
 	// firewall VM (ARCHITECTURE.md 9.4), and whether there is an agent:
@@ -123,7 +123,7 @@ func (p *Portal) check() error {
 		return errors.New("La page de connexion n’a pas pu s’ouvrir.")
 	}
 	if !r.PortalReady {
-		log.Print("portal: osixia-atoll-agent cannot open it: no image (scripts/vm.sh image portal, then make dev), no firewall VM, or no test address")
+		log.Print("portal: osixia-atoll-agent cannot open it: no image (scripts/build-portalvm.sh, then make dev), no firewall VM, or no test address")
 		return errUnavailable
 	}
 	return nil

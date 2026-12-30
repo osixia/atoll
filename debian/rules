@@ -19,11 +19,6 @@ override_dh_auto_configure override_dh_auto_build override_dh_auto_test override
 # AppArmor is on; AppArmor loads them itself at the next starts.
 override_dh_install:
 	dh_install
-	# Old development images can still run. Releases require the inventory.
-	dir=debian/osixia-atoll-vm-portal/usr/lib/osixia-atoll/vm/portal; \
-	if test -d "$$dir" && { test "$(RELEASE)" = 1 || test -f bin/portal/VERSIONS; }; then \
-		install -m 0644 bin/portal/VERSIONS "$$dir/" && bash scripts/portal-versions.sh check "$$dir"; \
-	fi
 	dh_apparmor --profile-name=osixia-atoll-swtpm -posixia-atoll-agent
 	dh_apparmor --profile-name=osixia-atoll-audio -posixia-atoll-agent
 	dh_apparmor --profile-name=osixia-atoll-sound-relay -posixia-atoll-agent
