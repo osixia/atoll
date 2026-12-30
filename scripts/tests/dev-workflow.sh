@@ -43,7 +43,8 @@ sysvm_hold() {
 }
 sysvm_release() { unset SYSVM_HELD; }
 EOF
-printf 'echo test-version\n' >scripts/version.sh
+printf 'cat "$TEST_FIXTURE/version"\n' >scripts/version.sh
+echo 0.1.0-dev+aaaaaaaaaaaa >version
 printf 'echo "packages $*" >>"$TEST_CALLS"\nmkdir -p bin/deb\nfor p; do : >"bin/deb/${p}_test_amd64.deb"; done\n' >scripts/packages.sh
 cat >commands/go <<'EOF'
 #!/bin/bash
@@ -94,7 +95,11 @@ cat >commands/dpkg-query <<'EOF'
 #!/bin/bash
 # Only the state of the packages of Atoll is faked; the list of the packages
 # of the station, in the fingerprints of the images, stays the real one.
-[[ "$*" == *Status* ]] || exec /usr/bin/dpkg-query "$@"
+if [[ "$*" != *Status* ]]; then
+	/usr/bin/dpkg-query "$@" || exit
+	[[ ! -e "$TEST_FIXTURE/installed" ]] || echo "osixia-atoll-vm-usb $(<"$TEST_FIXTURE/installed")"
+	exit 0
+fi
 [[ -e "$TEST_FIXTURE/installed" ]] && echo 'install ok installed'
 exit 0
 EOF
@@ -120,14 +125,17 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 has() { grep -Eq -- "$1" "$TEST_CALLS" || fail "missing $1"; }
 lacks() { if grep -Eq -- "$1" "$TEST_CALLS"; then fail "unexpected $1"; fi; }
 
-# One refresh for all the images, then installation; the next use skips both.
+# One refresh for all the images, then installation; the next use skips both,
+# the version of our packages, new at each installation, and the revision
+# changing nothing.
 SYSVM_REFRESH=1 bash scripts/dev-workflow.sh run >first.log 2>&1
 has '^refresh$'
 for vm in usbvm vpnvm fwvm netvm btvm convertvm portalvm; do has "build $vm"; done
 has 'packages osixia-atoll-agent'
 has 'packages .*osixia-atoll-recover'
 has 'sudo bash scripts/install-packages.sh --dev-hardware'
-touch installed
+echo 0.1.0~dev2 >installed
+echo 0.1.0-dev+bbbbbbbbbbbb.modified >version
 : >"$TEST_CALLS"
 bash scripts/dev-workflow.sh run >repeat.log 2>&1
 lacks "build (usbvm|vpnvm|fwvm|netvm|btvm|convertvm|portalvm)"
@@ -167,6 +175,12 @@ echo '// changed' >>src/agent.go
 bash scripts/dev-workflow.sh run >changed.log 2>&1
 for vm in usbvm vpnvm fwvm netvm btvm convertvm portalvm; do has "build $vm"; done
 has nested
+
+# So does another version of Atoll.
+echo 0.2.0-dev+bbbbbbbbbbbb >version
+: >"$TEST_CALLS"
+bash scripts/dev-workflow.sh run >version.log 2>&1
+for vm in usbvm vpnvm fwvm netvm btvm convertvm portalvm; do has "build $vm"; done
 
 # Failed builds and failed dependency discovery cannot reach installation.
 for failure in fail-build fail-list; do

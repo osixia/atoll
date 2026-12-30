@@ -7,7 +7,9 @@ sysvm_fingerprint() {
 		cat bin/.sysvm-root/packages || return
 		printf '%s\n' "${SYSVM_LOG_MODULES:-1}" "${GOFLAGS:-}"
 		"${OSIXIA_ATOLL_DEV_GO:-go}" version || return
-		bash scripts/version.sh || return
+		# Without the revision in development: a commit that changes nothing
+		# of an image keeps it, which then tells the revision it was built at.
+		bash scripts/version.sh | sed 's/-dev+.*/-dev/' || return
 		sha256sum scripts/sysvm-image.sh "scripts/build-$vm.sh" scripts/version.sh || return
 		for file in go.work go.work.sum contracts/go.mod contracts/go.sum agent/go.mod agent/go.sum; do
 			if [[ -f $file ]]; then sha256sum "$file" || return; fi
@@ -20,7 +22,9 @@ sysvm_fingerprint() {
 			[[ -z $file ]] || sha256sum "$file" || return
 		done <<<"$files"
 		# Firmware, libraries and distribution packages used by the builders.
-		dpkg-query -W -f='${binary:Package} ${Version}\n' | LC_ALL=C sort || return
+		# Not our own packages: made from the images, with the time of their
+		# build as version, each installation would have the images built again.
+		dpkg-query -W -f='${binary:Package} ${Version}\n' | sed '/^osixia-atoll-/d' | LC_ALL=C sort || return
 		# None on a computer without firmware, as a CI runner.
 		if [[ -d /lib/firmware ]]; then
 			find -L /lib/firmware -type f -printf '%p %s %T@\n' | LC_ALL=C sort || return
