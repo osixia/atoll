@@ -523,7 +523,7 @@ func (s *Store) installMDM(next *mdmState, anchorChanged bool, raws, lists [][]b
 		return false, err
 	}
 	adminBefore := s.computerNow().AdminDurationMinutes()
-	committed, err := s.publishMDM(next)
+	committed, err := s.publish(next)
 	if !committed {
 		undoPresence()
 		undoOwn()

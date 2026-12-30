@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/osixia/atoll/agent/internal/admin"
@@ -48,4 +49,20 @@ func securityCounter(device bool) (admin.Counter, error) {
 		return nil, admin.ErrUnavailable
 	}
 	return tpmcounter.Open("/dev/tpmrm0", tpmcounter.SecurityIndex)
+}
+
+// holdFloors keeps the floors of the security state from being raised while
+// this version is on trial, or files a return put aside may still come back
+// (admin.HoldFloors), until the start is confirmed; the next start raises
+// them otherwise.
+func holdFloors(a *admin.Admin, dir string) {
+	if startCounted() || stateAside(dir) {
+		a.HoldFloors()
+	}
+}
+
+// stateAside tells whether files a return put aside are still there.
+func stateAside(dir string) bool {
+	_, err := os.Lstat(filepath.Join(dir, stateLeftDir))
+	return !errors.Is(err, os.ErrNotExist)
 }

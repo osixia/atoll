@@ -36,8 +36,9 @@ const (
 	maxWait    = time.Hour
 	maxRefused = 1 << 20
 	// maxFile bounds the file: two protections, with their former
-	// keys, while a change of the code waits (rotation.go).
-	maxFile = 128 << 10
+	// keys, while a change of the code waits (rotation.go), and the
+	// floors (floors.go).
+	maxFile = 320 << 10
 	version = 2
 )
 
@@ -104,6 +105,9 @@ type file struct {
 	// Discarded tells that a next state was discarded and that the number
 	// after this one is still to be passed (next.go).
 	Discarded bool `json:"discarded,omitempty"`
+	// Floors are what the other files of the security state reached
+	// (floors.go).
+	Floors map[string]uint64 `json:"floors,omitempty"`
 }
 type Admin struct {
 	counted          bool
@@ -118,6 +122,11 @@ type Admin struct {
 	blocked          bool
 	counter          Counter
 	generation       uint64 // last published generation, independent of replacement of a.f
+	// floors are those of the file, written with any state of a.f; held
+	// keeps, by group, those not raised yet, nil for none held back
+	// (floors.go).
+	floors map[string]uint64
+	held   map[string]map[string]uint64
 	// require tells whether the computer requires a code
 	// (RequireCode); read outside mu, never under it.
 	require atomic.Pointer[func() bool]
@@ -268,6 +277,7 @@ func open(path string, c Counter, sealer ...recoverykey.Sealer) (*Admin, error) 
 	if a.f.Generation != a.generation {
 		return bad(ErrRollback)
 	}
+	a.floors = a.f.Floors
 	if c != nil {
 		if pending || a.f.Discarded {
 			if err := a.discard(); err != nil {
@@ -319,6 +329,7 @@ func readState(path string) (file, error) {
 	var tail any
 	if d.Decode(&s) != nil || d.Decode(&tail) != io.EOF || s.Version != version || s.Refused < 0 || s.Refused > maxRefused || s.Key != nil && !s.Key.Valid() || s.Key == nil && len(s.Initial) == 0 && s.Refused != 0 ||
 		len(s.Initial) != 0 && (s.Key != nil || !validInitial(s.Initial)) ||
+		!validFloors(s.Floors) ||
 		s.Pending != nil && (!s.Pending.valid() || len(s.Initial) != 0 || s.Key != nil && s.Key.Kind != s.Pending.Key.Kind) ||
 		len(s.CodeID) != 0 && (s.Key == nil || len(s.CodeID) != orgfile.AdministratorCodeID) {
 		return file{}, errors.New("administrator protection invalid or obsolete")
@@ -782,14 +793,21 @@ func (a *Admin) Change(current, next string, hasVaults bool, keep func(print str
 	return nil
 }
 
+// close closes the administration and the vaults until the next start; with
+// a.mu held.
+func (a *Admin) close() {
+	a.blocked = true
+	a.until = time.Time{}
+}
+
 func (a *Admin) save() (err error) {
+	a.f.Floors = a.floors
 	if a.counter != nil {
 		// After a failed increment or rename the old state may no longer
 		// be current. Never retry from memory or grant temporary access.
 		defer func() {
 			if err != nil {
-				a.blocked = true
-				a.until = time.Time{}
+				a.close()
 			}
 		}()
 		if a.blocked || a.generation == ^uint64(0) {

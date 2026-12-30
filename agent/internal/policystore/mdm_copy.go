@@ -176,7 +176,7 @@ func (s *Store) copyMDM(person string, raw []byte) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	committed, err := s.publishMDM(next)
+	committed, err := s.publish(next)
 	if !committed {
 		undoOwn()
 		return false, err
@@ -211,7 +211,7 @@ func (s *Store) dropCopy(person string) error {
 	}
 	next := s.mdm.clone()
 	delete(next.copies, person)
-	committed, err := s.publishMDM(next)
+	committed, err := s.publish(next)
 	if !committed {
 		return err
 	}

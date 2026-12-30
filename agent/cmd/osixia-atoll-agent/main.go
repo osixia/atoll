@@ -260,6 +260,14 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	// Older than the counter of the TPM allows, they close the
+	// administration and the vaults (security_counter.go).
+	if iso {
+		holdFloors(administrator, filepath.Dir(*state))
+	}
+	if err := policies.Protect(administrator); err != nil {
+		log.Printf("policies not protected against an older state: %v", err)
+	}
 	policies.OnAdminMinutesChanged(administrator.SetDurationMinutes)
 	// The configuration of the computer may require an administrator code
 	// (adminCodeRequired, ARCHITECTURE.md 12.10).
@@ -276,6 +284,9 @@ func main() {
 		log.Fatal(err)
 	}
 	policies.OnEveryone(people.everyone)
+	if err := people.Protect(administrator); err != nil {
+		log.Printf("people not protected against an older state: %v", err)
+	}
 	// In an added session, the person of the account served, found again
 	// (ARCHITECTURE.md 2.1); one not made yet is made when its Osixia Atoll
 	// session first asks something (withAccountPerson below), none before:
@@ -1130,7 +1141,12 @@ func main() {
 		vms.clockSet = managed.install.wake
 		// The copy of the state goes with the version it is of: this one
 		// confirmed, or the other slot given to a next one.
-		islet.updates.confirmed = func() { settleStateOf(filepath.Dir(*state), islet.updates.runningVersion) }
+		islet.updates.confirmed = func() {
+			settleStateOf(filepath.Dir(*state), islet.updates.runningVersion)
+			if !stateAside(filepath.Dir(*state)) {
+				administrator.ReleaseFloors()
+			}
+		}
 		islet.updates.restorePrepared(ctx, policies.Organization().RevokedKeys)
 		if entries, err := os.ReadDir(bootDir); err == nil {
 			forgetOther(filepath.Dir(*state), entries, islet.updates.runningSlot)

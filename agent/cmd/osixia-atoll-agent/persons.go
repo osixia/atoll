@@ -27,6 +27,7 @@ import (
 
 	"github.com/osixia/atoll/agent/internal/accounts"
 	"github.com/osixia/atoll/agent/internal/envlist"
+	"github.com/osixia/atoll/agent/internal/policystore"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/policy"
 	"google.golang.org/protobuf/proto"
@@ -152,6 +153,10 @@ type persons struct {
 	// little while, for the list of the administrator mode.
 	lookup func(uid int) (name string, gone bool)
 	names  map[int]accountName
+	// anchor keeps how many people were removed and the next account
+	// number, where an older copy of the disk cannot give them back
+	// (Protect); nil without.
+	anchor policystore.Anchor
 }
 
 // accountName is what the Linux told of an account, at.
@@ -505,6 +510,7 @@ func (p *persons) replace(leaving []*personEntry, entries ...*personEntry) error
 		log.Printf("persons: registry directory not synced: %v", syncErr)
 		return errRegistrySync
 	}
+	p.reached()
 	return nil
 }
 
@@ -985,7 +991,46 @@ func (p *persons) save() error {
 	if err := p.renameRegistry(); err != nil {
 		return err
 	}
-	return agentipc.Explain("persons", agentipc.NotSaved, syncDirectory(filepath.Dir(p.path)))
+	if err := syncDirectory(filepath.Dir(p.path)); err != nil {
+		return agentipc.Explain("persons", agentipc.NotSaved, err)
+	}
+	p.reached()
+	return nil
+}
+
+const personsGroup = "people"
+
+// Protect compares the people read at the start to what this computer had
+// reached (admin.Admin, floors.go; ARCHITECTURE.md 6.0.1, « Protection
+// contre le retour arrière »): a person removed since an older copy of the
+// disk would come back with it. Every change follows it from now on.
+func (p *persons) Protect(anchor policystore.Anchor) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.anchor = anchor
+	// A replacement may have renamed the registry without syncing it.
+	err := syncDirectory(filepath.Dir(p.path))
+	return errors.Join(err, anchor.Protect(personsGroup, p.facts(), err == nil))
+}
+
+// facts only go up: who was removed stays known, and no account number is
+// given twice. With p.mu held.
+func (p *persons) facts() map[string]uint64 {
+	facts := map[string]uint64{}
+	if n := len(p.f.Removed); n != 0 {
+		facts["removed"] = uint64(n)
+	}
+	if p.f.NextUID > 0 {
+		facts["account"] = uint64(p.f.NextUID)
+	}
+	return facts
+}
+
+// reached raises them once the registry lasts; with p.mu held.
+func (p *persons) reached() {
+	if p.anchor != nil {
+		p.anchor.Raise(personsGroup, p.facts())
+	}
 }
 
 func (p *persons) renameRegistry() error {

@@ -86,3 +86,45 @@ func TestAdministratorRollbackWithSWTPM(t *testing.T) {
 		t.Fatalf("restored file: %v", err)
 	}
 }
+
+// The floors of the other files of the security state, by a real counter:
+// an older one is refused, the counter defined again keeps nothing open.
+func TestFloorsWithSWTPM(t *testing.T) {
+	counter := newCounter(t)
+	state := counter(SecurityIndex)
+	path := filepath.Join(t.TempDir(), "admin.json")
+	open := func(revision uint64) error {
+		t.Helper()
+		a, err := admin.OpenCounted(path, state, nil)
+		if err != nil {
+			return err
+		}
+		err = a.Protect("policies", map[string]uint64{"mdm/computer/": revision}, true)
+		if (err == nil) != a.Allowed() || (err == nil) != (a.CheckGeneration() == nil) {
+			t.Fatalf("revision %d: %v, open %v", revision, err, a.Allowed())
+		}
+		return err
+	}
+	if err := open(3); err != nil {
+		t.Fatal(err)
+	}
+	old, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := open(4); err != nil {
+		t.Fatal(err)
+	}
+	if err := open(3); !errors.Is(err, admin.ErrOlder) {
+		t.Fatalf("older policies: %v", err)
+	}
+	if err := open(4); err != nil {
+		t.Fatalf("policies of now: %v", err)
+	}
+	if err := os.WriteFile(path, old, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := open(3); !errors.Is(err, admin.ErrRollback) {
+		t.Fatalf("older disk: %v", err)
+	}
+}

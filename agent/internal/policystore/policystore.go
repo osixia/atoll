@@ -66,6 +66,8 @@ type Store struct {
 	// floors are the revisions a return to a version before could not keep
 	// (restore.go).
 	floors map[string]floor
+	// anchor keeps what the documents reached (anchor.go); nil without.
+	anchor Anchor
 }
 
 // Open reads the policies of dir, created for root alone if missing. A file
@@ -617,6 +619,9 @@ func (s *Store) SetOrganization(o policy.Organization) (bool, error) {
 	}
 	clear(s.revisions)
 	s.organization = o
+	if s.anchor != nil {
+		s.anchor.Raise(anchorGroup, s.facts(s.mdm))
+	}
 	s.pruneFiles()
 	return true, nil
 }

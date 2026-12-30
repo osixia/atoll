@@ -2,6 +2,7 @@ package admin
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -188,5 +189,71 @@ func TestAdminCounterLostPublication(t *testing.T) {
 	a, err = OpenCounted(path, c, nil)
 	if !errors.Is(err, ErrRollback) || a.Allowed() {
 		t.Fatalf("recovered a stale or unpublished state: %v", err)
+	}
+}
+
+// The floors live through every other write of the file, a cut one
+// included, and those too many are left out rather than close the computer.
+func TestFloorsKept(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "admin.json")
+	c := &testCounter{}
+	open := func(revision uint64, lasting bool) (*Admin, error) {
+		t.Helper()
+		a, err := OpenCounted(path, c, &testTPM{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a, a.Protect("policies", map[string]uint64{"computer": revision}, lasting)
+	}
+	a, err := open(7, false)
+	if err != nil || len(a.floors) != 0 {
+		t.Fatal("raised to what may be lost", err)
+	}
+	if a, err = open(7, true); err != nil {
+		t.Fatal(err)
+	}
+	const code = "premier code"
+	if err := errors.Join(a.SetCode(code), a.Check(code), a.ChangeCode(code, "nouveau code", false)); err != nil {
+		t.Fatal(err)
+	}
+	c.step = func() (uint64, error) { return 0, os.ErrClosed }
+	if a.Check("nouveau code") == nil {
+		t.Fatal("not counted, accepted")
+	}
+	c.step = nil
+	if _, err = open(6, true); !errors.Is(err, ErrOlder) {
+		t.Fatalf("floor lost: %v", err)
+	}
+	if a, err = open(7, true); err != nil {
+		t.Fatal(err)
+	}
+	many := map[string]uint64{}
+	for i := range maxFloors + 1 {
+		many[fmt.Sprint(i)] = 1
+	}
+	a.Raise("people", many)
+	a.Raise("people", map[string]uint64{"NOT VALID": 1})
+	if _, err = open(7, true); err != nil {
+		t.Fatal("closed by too many floors", err)
+	}
+}
+
+// Held back, the floors follow what goes down as well.
+func TestFloorsHeld(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "admin.json")
+	c := &testCounter{}
+	a, err := OpenCounted(path, c, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := c.n
+	a.HoldFloors()
+	a.Raise("policies", map[string]uint64{"computer": 9, "gone": 1})
+	if err := a.Lower("policies", map[string]uint64{"computer": 9, "gone": 1}, map[string]uint64{"computer": 2}); err != nil || c.n != n {
+		t.Fatal("written while held", err)
+	}
+	a.ReleaseFloors()
+	if len(a.floors) != 1 || a.floors["policies/computer"] != 2 {
+		t.Fatal(a.floors)
 	}
 }
