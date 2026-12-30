@@ -30,8 +30,10 @@ func waitReady(args []string) error {
 	return nil
 }
 
-// The desktop claims the session after the vault opens. The time spent
-// typing the code must not count against the firewall startup timeout.
+// The desktop claims the session after the vault opens, or after the first
+// start makes it. The time spent typing the code must not count against the
+// firewall startup timeout. Without the service of the vaults, nothing to
+// wait for: the check of the system VMs tells what is missing.
 func waitUnlock(ctx context.Context, call func(context.Context, *agentv1.Request) (*agentv1.Response, error)) error {
 	req := &agentv1.Request{Action: agentv1.Action_ACTION_SNAPSHOT}
 	var unavailable time.Time
@@ -60,12 +62,17 @@ func waitUnlock(ctx context.Context, call func(context.Context, *agentv1.Request
 			continue
 		}
 		unavailable = time.Time{}
-		if !r.GetVault().GetExists() || r.GetVault().GetOpen() {
+		vault := r.GetVault()
+		if vault.GetOpen() || !vault.GetExists() && !vault.GetAvailable() {
 			return nil
 		}
 		if !prompted {
 			prompted = true
-			fmt.Println("Déverrouillez Atoll dans sa fenêtre pour démarrer le pare-feu (attente maximale de 5 minutes).")
+			if vault.GetExists() {
+				fmt.Println("Déverrouillez Atoll dans sa fenêtre pour démarrer le pare-feu (attente maximale de 5 minutes).")
+			} else {
+				fmt.Println("Terminez le premier démarrage dans la fenêtre Atoll pour démarrer le pare-feu (attente maximale de 5 minutes).")
+			}
 		}
 		req = &agentv1.Request{Action: agentv1.Action_ACTION_WATCH, Instance: r.Instance, Revision: r.Revision}
 		// A full set of watchers makes the agent answer immediately.

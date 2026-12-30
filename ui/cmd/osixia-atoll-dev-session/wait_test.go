@@ -141,6 +141,30 @@ func TestWaitUnlockFollowsVault(t *testing.T) {
 	}
 }
 
+// No vault yet, at the first start: waited for until it is made and open.
+func TestWaitUnlockFollowsFirstStart(t *testing.T) {
+	calls := 0
+	err := waitUnlock(context.Background(), func(context.Context, *agentv1.Request) (*agentv1.Response, error) {
+		calls++
+		return &agentv1.Response{Vault: &agentv1.VaultState{Available: true, Exists: calls == 3, Open: calls == 3}}, nil
+	})
+	if err != nil || calls != 3 {
+		t.Fatal(err, calls)
+	}
+}
+
+// Without the service of the vaults, no vault will open.
+func TestWaitUnlockWithoutVaults(t *testing.T) {
+	calls := 0
+	err := waitUnlock(context.Background(), func(context.Context, *agentv1.Request) (*agentv1.Response, error) {
+		calls++
+		return &agentv1.Response{Vault: &agentv1.VaultState{}}, nil
+	})
+	if err != nil || calls != 1 {
+		t.Fatal(err, calls)
+	}
+}
+
 func TestWaitUnlockAfterAgentRestart(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
