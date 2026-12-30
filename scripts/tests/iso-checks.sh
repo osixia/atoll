@@ -197,8 +197,15 @@ for directory in /var/tmp "$stateroot/tmp" /tmp /dev/shm; do
 done
 none "an account sees only its processes" "$(as osixia-atoll-start sh -c 'for p in /proc/[0-9]*; do test -O "$p" || echo "$p"; done' 2>/dev/null | head -n 5)"
 is "setuid and setgid programs" "$(words "$(find / -xdev -type f -perm /6000 -printf '%m %p\n')")" "4754 /usr/lib/dbus-1.0/dbus-daemon-launch-helper"
-is "boot menu without editor nor wait" "$(words "$(cat /efi/loader/loader.conf 2>&1)")" "timeout 0 editor no"
-none "no random seed on the EFI partition" "$(ls -d /efi/loader/random-seed 2>/dev/null)"
+# Under Secure Boot, systemd-boot neither waits nor edits without loader.conf:
+# nothing unsigned there but an empty random seed it leaves as it is.
+extra=()
+if [[ $(od -An -tu1 -j4 -N1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c 2>/dev/null | tr -d ' ') != 1 ]]; then
+	is "boot menu without editor nor wait" "$(words "$(cat /efi/loader/loader.conf 2>&1)")" "timeout 0 editor no"
+	extra=(! -path /efi/loader/loader.conf)
+fi
+none "nothing unexpected on the EFI partition" "$(find /efi -type f ! -path /efi/EFI/BOOT/BOOTX64.EFI ! -path '/efi/EFI/Linux/osixia-atoll-*.efi' ! -path '/efi/EFI/Linux/osixia-atoll-*.pending' ! -path /efi/loader/random-seed "${extra[@]}" 2>&1)"
+is "random seed empty and read-only" "$(stat -c '%s %A' /efi/loader/random-seed 2>&1)" "0 -r-x------"
 wrong=
 for unit in chrony.service apt-daily.timer apt-daily-upgrade.timer e2scrub_all.timer e2scrub_reap.service \
 	ctrl-alt-del.target systemd-boot-random-seed.service auditd.service audit-rules.service libvirt-guests.service tpm-udev.path; do

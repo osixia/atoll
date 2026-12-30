@@ -343,8 +343,7 @@ reste en `.pending`. Redémarrer l’agent dans la VM : il retrouve la
 version prête, l’enregistre dans
 `/var/lib/osixia-atoll/agent/islet-updates.json` et la publie aussitôt
 pour son essai (`osixia-atoll-system-select.service`). Sur la partition
-EFI, B doit être en `+1.efi` avant toute extinction, et l’empreinte de
-`loader.conf` doit être inchangée. Couper alors la VM sans l’éteindre :
+EFI, B doit être en `+1.efi` avant toute extinction. Couper alors la VM sans l’éteindre :
 elle doit démarrer en B. Pour répéter les essais, conserver ensemble le
 disque, les variables UEFI et le TPM de la VM arrêtée.
 

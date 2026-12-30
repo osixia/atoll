@@ -63,9 +63,8 @@ const installMountsUnit = "osixia-atoll-install-mounts.service"
 // runs (ARCHITECTURE.md 13.3), its timers fetching lists for nothing; the
 // checks of ext4 under LVM, of which there is none; Ctrl+Alt+Del, which
 // would restart the computer from a console; the random seed of systemd-boot,
-// which it would write, unsigned, on the EFI partition: neither the installer
-// nor bootctl update writes one, and systemd-boot alone renews only one that
-// is there already; Debian's audit, which would turn on whatever the option
+// which it would write, unsigned, on the EFI partition, where the installer
+// puts an empty one, read-only, that systemd-boot leaves so; Debian's audit, which would turn on whatever the option
 // of the secure journal (audit.go); libvirt-guests, which would ask every VM
 // to stop, up to 5 minutes, while osixia-atoll-agent, which alone decides of
 // it, cuts the islets and closes the vault (ARCHITECTURE.md 11.1.2); the

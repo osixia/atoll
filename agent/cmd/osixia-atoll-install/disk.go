@@ -288,7 +288,8 @@ func dataMountUnit(what string) string {
 // bootFiles puts systemd-boot, as the removable media boot file which the
 // firmware starts without a boot entry, and the UKI of slot a on the EFI
 // partition: systemd-boot signed by the product's db when the tree has it
-// (system-builder), which starts with or without Secure Boot.
+// (system-builder), which starts with or without Secure Boot. loader.conf
+// goes once the keys are enrolled (withoutLoaderConf).
 func bootFiles(esp string, uki installmedia.UKI, source string) error {
 	stage, err := os.MkdirTemp(esp, ".uki-")
 	if err != nil {
@@ -316,5 +317,42 @@ func bootFiles(esp string, uki installmedia.UKI, source string) error {
 	if err := os.Rename(staged, dest); err != nil {
 		return err
 	}
-	return writeFile(filepath.Join(esp, "loader/loader.conf"), []byte(installmedia.LoaderConf))
+	if err := noRandomSeed(esp); err != nil {
+		return err
+	}
+	return writeFile(filepath.Join(esp, loaderConf), []byte(installmedia.LoaderConf))
+}
+
+// loaderConf is the settings of systemd-boot on the EFI partition.
+const loaderConf = "loader/loader.conf"
+
+// noRandomSeed keeps systemd-boot from writing a random seed, unsigned, at
+// each start, on the EFI partition, and systemd-stub from the boot secret it
+// draws from it: read-only, the file is neither renewed nor used
+// (ARCHITECTURE.md 6.0.1, « Rien de repris de la partition EFI »).
+func noRandomSeed(esp string) error {
+	path := filepath.Join(esp, "loader/random-seed")
+	if err := writeFile(path, nil); err != nil {
+		return err
+	}
+	// vfat has one read-only attribute: no write bit at all, the others
+	// left as they are.
+	if err := os.Chmod(path, 0o555); err != nil {
+		return err
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if st.Mode().Perm()&0o222 != 0 {
+		return fmt.Errorf("%s: still writable", path)
+	}
+	return nil
+}
+
+// withoutLoaderConf removes loader.conf, unsigned, once Secure Boot is to be
+// on: systemd-boot then starts without waiting and edits no command line of
+// a signed UKI by itself (ARCHITECTURE.md 6.0.1, « Chargeur sans éditeur »).
+func withoutLoaderConf(esp string) error {
+	return os.Remove(filepath.Join(esp, loaderConf))
 }

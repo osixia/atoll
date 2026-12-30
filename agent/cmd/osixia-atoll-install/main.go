@@ -489,6 +489,10 @@ func install(ctx context.Context, w *window, cmdline string) error {
 			}
 		} else {
 			say("Secure Boot keys enrolled")
+			if err := withoutLoaderConf(esp); err != nil {
+				say("loader.conf left on the EFI partition: %v", err)
+			}
+			syscall.Sync()
 		}
 		// Then a restart on the disk, for the first start to clear the TPM
 		// at once (ARCHITECTURE.md 6.0, « Fin de l'installation »); a boot
