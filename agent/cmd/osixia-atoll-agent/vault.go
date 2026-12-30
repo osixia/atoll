@@ -1244,7 +1244,6 @@ func withVault(call func(context.Context, *agentv1.Request) *agentv1.Response, v
 // VM gives it no device (usbvm.Manager.IsletsLocked). Reading, removing an
 // islet, cancelling and the choices of the person still pass.
 var lockedActions = map[agentv1.Action]bool{
-	agentv1.Action_ACTION_SET_PORTAL_PAGES:       true,
 	agentv1.Action_ACTION_SET_PUBLIC_MODE:        true,
 	agentv1.Action_ACTION_SET_LEND_PREFERENCE:    true,
 	agentv1.Action_ACTION_PREVIEW_ISLET_CLEANUP:  true,

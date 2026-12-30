@@ -2684,8 +2684,7 @@ func (a *App) snapshot() State {
 	portal := d.Portal
 	if a.Portal != nil {
 		portal.Open = a.Portal.IsOpen()
-		portal.PagesOff = a.Portal.IsRefused()
-		portal.Refused = portal.Detected && !portal.Open && portal.PagesOff
+		portal.Refused = portal.Detected && !portal.Open && a.Portal.IsRefused()
 		portal.Unavailable = portal.Refused || portal.Detected && !portal.Open && a.Portal.Unavailable()
 	}
 	rules := map[string]settings.Rules{}

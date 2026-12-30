@@ -49,7 +49,8 @@ type Portal struct {
 	// policy (portalPages): it closes the network of the VM itself, this
 	// only spares the person a step bound to fail.
 	Refused func() bool
-	// RefusedBy names the source of a refusal for the message only.
+	// RefusedBy names the source of a refusal for the message only: empty
+	// before the space of the person opens.
 	RefusedBy func() string
 	// Changed follows the answer of a check of Unavailable.
 	Changed func()
@@ -94,7 +95,7 @@ func (p *Portal) check() error {
 		if p.RefusedBy != nil {
 			by := p.RefusedBy()
 			if by == "" {
-				return errors.New("Les pages de connexion sont désactivées dans vos réglages réseau.")
+				return errors.New("La page de connexion ne s’ouvre qu’une fois votre espace ouvert.")
 			}
 			return policy.Refused(errRefused, by, portalRefusal(by))
 		}

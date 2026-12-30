@@ -75,9 +75,8 @@ type portalVM struct {
 	pending func() bool
 	check   func(context.Context)
 	// locked tells that the computer is locked: nothing opens.
-	locked   func() bool
-	refused  func() bool
-	setPages func(context.Context, bool) error
+	locked  func() bool
+	refused func() bool
 	// setBy is who keeps the page from opening (policy.SetBy of
 	// portalPages); nil: the administrator.
 	setBy func() string
@@ -315,6 +314,12 @@ func (p *portalVM) built(ctx context.Context) error {
 	return os.WriteFile(stamp, image, 0o600)
 }
 
+// portalPagesRefused tells that the page of a captive portal may not open:
+// before the space of the person opens, or forbidden by the policy.
+func portalPagesRefused(spaceOpen func() bool, rules func() policy.Policy) func() bool {
+	return func() bool { return !spaceOpen() || !rules().PortalPagesAllowed() }
+}
+
 // errPortalForbidden refuses the page the policy keeps from opening.
 var errPortalForbidden = errors.New("La page de connexion est interdite par l’administrateur.")
 
@@ -324,7 +329,7 @@ func (p *portalVM) refusal() error {
 	if p.setBy != nil {
 		by = p.setBy()
 		if by == "" {
-			return errors.New("Les pages de connexion sont désactivées dans vos réglages réseau.")
+			return errors.New("La page de connexion ne s’ouvre qu’une fois votre espace ouvert.")
 		}
 	}
 	return lockedRefusal(errPortalForbidden, by, "La page de connexion est interdite")
@@ -511,23 +516,12 @@ func withPortal(call func(context.Context, *agentv1.Request) *agentv1.Response, 
 				response.PortalProbe = p.probe.Load()
 			}
 			return response
-		case agentv1.Action_ACTION_SET_PORTAL_PAGES, agentv1.Action_ACTION_PORTAL_STATE, agentv1.Action_ACTION_PORTAL_OPEN, agentv1.Action_ACTION_PORTAL_CLOSE, agentv1.Action_ACTION_PORTAL_CHECK:
+		case agentv1.Action_ACTION_PORTAL_STATE, agentv1.Action_ACTION_PORTAL_OPEN, agentv1.Action_ACTION_PORTAL_CLOSE, agentv1.Action_ACTION_PORTAL_CHECK:
 		default:
 			return call(ctx, r)
 		}
 		if !admitted() {
 			return &agentv1.Response{Error: "Ouvrez d’abord votre session."}
-		}
-		if r.Action == agentv1.Action_ACTION_SET_PORTAL_PAGES {
-			if p.setPages == nil {
-				return &agentv1.Response{Error: "Réglage indisponible."}
-			}
-			err := p.setPages(ctx, r.Enabled)
-			response := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SNAPSHOT})
-			if err != nil {
-				response.Error = err.Error()
-			}
-			return response
 		}
 		if r.Action == agentv1.Action_ACTION_PORTAL_CLOSE {
 			p.close("closed")

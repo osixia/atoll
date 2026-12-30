@@ -777,9 +777,9 @@ func main() {
 	// And the private networks of the organisation it gives, WireGuard by
 	// computer; IKEv2 waits for its engine.
 	service.Given = func() []vpn.Given { return orgVPNs(policies.Effective(person())) }
-	// And whether the page of a captive portal may open (portalPages).
-	pages := &portalPages{}
-	service.PortalRefused = func() bool { return pages.refused(policies.Effective(person())) }
+	// And whether the page of a captive portal may open (portalPages): never
+	// before the space of the person opens.
+	service.PortalRefused = portalPagesRefused(spaceOpen, func() policy.Policy { return policies.Effective(person()) })
 	if err := service.ReconcileGiven(); err != nil {
 		log.Printf("network: private networks of the policy: %v", err)
 	}
@@ -917,15 +917,6 @@ func main() {
 			}
 			return policies.SetBy(person(), "portalPages")
 		}}
-	portal.setPages = func(ctx context.Context, allow bool) error {
-		if err := pages.set(policies.Effective(person()), allow); err != nil {
-			return err
-		}
-		if portal.refused() {
-			go portal.closeIfRefused()
-		}
-		return agentipc.Explain("portal: pages", "Le réglage est enregistré, mais le réseau n’a pas pu le suivre. Réessayez.", service.PolicyChanged(ctx))
-	}
 	portal.network = func() netvm.PortalNetwork {
 		if m := vms.Network(); m != nil {
 			return m.PortalNetwork()
@@ -1899,8 +1890,7 @@ func main() {
 		islands.reload, fileSending.reload, clipboardSending.reload, deviceRuleStore.reload,
 		func(f personaldir.Files) { deviceAccess.reload(f, usbOfTheMoment{vms.USB}) },
 		station.reload, battery.energy.reload, asking.reload,
-		func(f personaldir.Files) {
-			pages.reload(f, sealer, person())
+		func(personaldir.Files) {
 			if portal.refused() {
 				go portal.closeIfRefused()
 			}

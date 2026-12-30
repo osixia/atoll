@@ -24,8 +24,10 @@ import { SettingsGroup, SettingsLabel, SettingsMore, SettingsRow } from '@/compo
 import { MiniSection } from '@/components/mini-view';
 import { menuSurface, menuRows } from '@/lib/surface';
 
+// Who keeps the page of a portal from opening: the policy or, before it
+// opens, the space of the person still closed.
 function portalSource(state: State) {
-  return state.policyImposed?.portalPagesOff ? setBy(state, 'portalPages') : 'dans vos réglages réseau';
+  return state.policyImposed?.portalPagesOff ? setBy(state, 'portalPages') : 'tant que votre espace n’est pas ouvert';
 }
 
 type Run = (action: () => Promise<void>) => Promise<void>;

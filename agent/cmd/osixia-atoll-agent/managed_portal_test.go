@@ -322,3 +322,16 @@ func TestPortalStartsItsImage(t *testing.T) {
 		t.Error(definition)
 	}
 }
+
+func TestPortalPagesRefused(t *testing.T) {
+	blocked := policy.Policy{PortalPages: &policy.Setting[policy.Permission]{Imposed: true}}
+	for _, tc := range []struct {
+		open  bool
+		rules policy.Policy
+		want  bool
+	}{{true, policy.Policy{}, false}, {true, blocked, true}, {false, policy.Policy{}, true}, {false, blocked, true}} {
+		if got := portalPagesRefused(func() bool { return tc.open }, func() policy.Policy { return tc.rules })(); got != tc.want {
+			t.Errorf("space open %v, imposed %v: refused %v", tc.open, tc.rules.PortalPages != nil, got)
+		}
+	}
+}

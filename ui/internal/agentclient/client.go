@@ -833,10 +833,6 @@ func (c *Client) Enrollment() *agentv1.Enrollment {
 	return proto.Clone(c.enrollment).(*agentv1.Enrollment)
 }
 
-func (c *Client) SetPortalPages(ctx context.Context, enabled bool) error {
-	return c.call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SET_PORTAL_PAGES, Enabled: enabled})
-}
-
 // CheckPortal asks the agent to repeat the test where the cards are.
 func (c *Client) CheckPortal(ctx context.Context) error {
 	return c.call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_PORTAL_CHECK})

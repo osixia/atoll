@@ -571,8 +571,6 @@ const (
 	Action_ACTION_SET_LEND_PREFERENCE Action = 189
 	// Personal automatic public place choice in Request.id.
 	Action_ACTION_SET_PUBLIC_MODE Action = 190
-	// Personal choice for captive portal pages (Request.enabled).
-	Action_ACTION_SET_PORTAL_PAGES Action = 191
 	// The offline enrollment of a new computer by a key (ARCHITECTURE.md 6.0,
 	// « Inscription hors ligne par clé USB »), from the start window: only on
 	// a new computer that no MDM manages, while its request waits for its
@@ -838,7 +836,6 @@ var (
 		188: "ACTION_CLEAN_ISLET_IMAGES",
 		189: "ACTION_SET_LEND_PREFERENCE",
 		190: "ACTION_SET_PUBLIC_MODE",
-		191: "ACTION_SET_PORTAL_PAGES",
 		192: "ACTION_ENROLLMENT_WRITE_REQUEST",
 		193: "ACTION_ENROLLMENT_READ_RESPONSE",
 		194: "ACTION_IMPORT_ORGANIZATION_FILE",
@@ -1035,7 +1032,6 @@ var (
 		"ACTION_CLEAN_ISLET_IMAGES":           188,
 		"ACTION_SET_LEND_PREFERENCE":          189,
 		"ACTION_SET_PUBLIC_MODE":              190,
-		"ACTION_SET_PORTAL_PAGES":             191,
 		"ACTION_ENROLLMENT_WRITE_REQUEST":     192,
 		"ACTION_ENROLLMENT_READ_RESPONSE":     193,
 		"ACTION_IMPORT_ORGANIZATION_FILE":     194,
@@ -13853,7 +13849,7 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x12TransferActivation\x12\x16\n" +
 	"\x06person\x18\x01 \x01(\tR\x06person\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
-	"\x04code\x18\x03 \x01(\tR\x04code*\xb90\n" +
+	"\x04code\x18\x03 \x01(\tR\x04code*\x9b0\n" +
 	"\x06Action\x12\x16\n" +
 	"\x12ACTION_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fACTION_SNAPSHOT\x10\x01\x12\x0f\n" +
@@ -14030,8 +14026,7 @@ const file_osixia_atoll_agent_v1_agent_proto_rawDesc = "" +
 	"\x1cACTION_PREVIEW_ISLET_CLEANUP\x10\xbb\x01\x12\x1e\n" +
 	"\x19ACTION_CLEAN_ISLET_IMAGES\x10\xbc\x01\x12\x1f\n" +
 	"\x1aACTION_SET_LEND_PREFERENCE\x10\xbd\x01\x12\x1b\n" +
-	"\x16ACTION_SET_PUBLIC_MODE\x10\xbe\x01\x12\x1c\n" +
-	"\x17ACTION_SET_PORTAL_PAGES\x10\xbf\x01\x12$\n" +
+	"\x16ACTION_SET_PUBLIC_MODE\x10\xbe\x01\x12$\n" +
 	"\x1fACTION_ENROLLMENT_WRITE_REQUEST\x10\xc0\x01\x12$\n" +
 	"\x1fACTION_ENROLLMENT_READ_RESPONSE\x10\xc1\x01\x12$\n" +
 	"\x1fACTION_IMPORT_ORGANIZATION_FILE\x10\xc2\x01\x12 \n" +

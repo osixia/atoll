@@ -76,11 +76,6 @@ func clearOwnChoices(store ownChoicesStore, sealer *personaldir.Sealer, person, 
 		errs = append(errs, err)
 	}
 	cleared = append(cleared, c...)
-	c, err = clearPortalPagesChoice(files, sealer, person, keys)
-	if err != nil {
-		errs = append(errs, err)
-	}
-	cleared = append(cleared, c...)
 	slices.Sort(cleared)
 	cleared = slices.Compact(cleared)
 	if len(cleared) > 0 {
@@ -135,32 +130,6 @@ func clearAddressChoices(files ownFiles, keys []string, given *policy.Setting[[]
 		return []string{policy.LocalAddressesLock}, nil
 	}
 	return []string{policy.FixedAddressesLock}, nil
-}
-
-// clearPortalPagesChoice clears the own choice of the person on the pages
-// of the captive portals: written again as open, what holds without a
-// choice, rather than removed, a file missing being read as closed and the
-// former one put back as older, refused.
-func clearPortalPagesChoice(files ownFiles, sealer *personaldir.Sealer, person string, keys []string) ([]string, error) {
-	if !slices.Contains(keys, "portalPages") {
-		return nil, nil
-	}
-	_, err := files.Read(pagesFile, 1<<20)
-	missing := errors.Is(err, fs.ErrNotExist)
-	if missing && (sealer == nil || !sealer.Known(person, pagesFile)) {
-		return nil, nil
-	}
-	if sealer == nil {
-		return nil, errors.New("portal pages choice: no sealer")
-	}
-	sealed := sealer.Seal(files, person)
-	if data, err := sealed.Read(pagesFile, 1); err == nil && string(data) == pagesOpen {
-		return nil, nil
-	}
-	if err := sealed.Write(pagesFile, []byte(pagesOpen)); err != nil {
-		return nil, err
-	}
-	return []string{"portalPages"}, nil
 }
 
 // lendChoiceFiles are the files of the person's own choices of lending

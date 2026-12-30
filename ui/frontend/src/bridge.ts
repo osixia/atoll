@@ -181,7 +181,7 @@ export const active = (tunnel: Tunnel, environment: string) => tunnel.uses.some(
 // unavailable: this computer cannot show its page (no portal VM, or no
 // firewall VM for it to go out through).
 // refused: the administrator does not allow its page; unavailable too.
-export interface Portal { pagesOff?: boolean; detected: boolean; open: boolean; network: string; unavailable?: boolean; refused?: boolean }
+export interface Portal { detected: boolean; open: boolean; network: string; unavailable?: boolean; refused?: boolean }
 // Peripherals (ARCHITECTURE.md 10.4). USB and Bluetooth devices follow the
 // same rules: a present device goes to its remembered environment, else to the
 // active one, if the policy allows it there; otherwise it waits on the host.
@@ -896,7 +896,6 @@ interface API {
   SetLocalNetwork(id: string, on: boolean): Promise<void>;
   SetTunnelsOnly(id: string, on: boolean): Promise<void>;
   SetEnvironmentMedium(id: string, wifi: boolean, on: boolean): Promise<void>;
-  SetPortalPages(enabled: boolean): Promise<void>;
   SetPortalOpen(open: boolean): Promise<void>;
   CheckPortal(): Promise<void>;
   SetHighContrast(on: boolean): Promise<void>;
