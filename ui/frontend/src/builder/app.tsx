@@ -10,7 +10,7 @@ import { Item, ItemActions, ItemContent, ItemGroup, ItemTitle } from '@/componen
 import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
 import { Separator } from '@/components/ui/separator';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { Segment, Segments } from '@/components/segments';
 import { PageWaves } from '@/components/waves';
 import { Hint } from '@/components/hint';
 import { Islet } from '@/components/islet';
@@ -397,12 +397,12 @@ function CreateDialog({open, onOpenChange, onOpened}: {open: boolean; onOpenChan
             </div>
             <div className="grid gap-2">
               <Label>Son système</Label>
-              <ToggleGroup type="single" variant="outline" value={system} className="justify-start"
+              <Segments value={system} className="justify-start"
                 onValueChange={value => { if (value) { setSystem(value as Project['system']); setInstall(''); setDrivers(''); setInstallURL(''); } }}>
-                <ToggleGroupItem value="linux">Linux</ToggleGroupItem>
-                <ToggleGroupItem value="windows">Windows</ToggleGroupItem>
-                <ToggleGroupItem value="islet">Depuis un îlot</ToggleGroupItem>
-              </ToggleGroup>
+                <Segment value="linux">Linux</Segment>
+                <Segment value="windows">Windows</Segment>
+                <Segment value="islet">Depuis un îlot</Segment>
+              </Segments>
             </div>
           </>}
           {current === 'install' && <>
@@ -543,11 +543,11 @@ function PackDialog({project: p, disabled}: {project: Project; disabled: boolean
           {!destinations && !failure && <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner/>Recherche des destinations…</p>}
           {destinations?.atoll && <div className="grid gap-2">
             <Label id={`${id}-destination`}>Destination</Label>
-            <ToggleGroup type="single" variant="outline" value={destination} aria-labelledby={`${id}-destination`}
+            <Segments value={destination} aria-labelledby={`${id}-destination`}
               onValueChange={value => { if (value === 'file' || (value === 'atoll' && destinations.canImport)) setDestination(value); }}>
-              <ToggleGroupItem value="atoll" disabled={!destinations.canImport}><OsixiaAtollLogo className={cn('size-4', destination === 'atoll' && 'text-primary')}/>Atoll</ToggleGroupItem>
-              <ToggleGroupItem value="file"><HardDriveDownload className={cn('size-4', destination === 'file' && 'text-primary')}/>Fichier ou clé USB</ToggleGroupItem>
-            </ToggleGroup>
+              <Segment value="atoll" disabled={!destinations.canImport}><OsixiaAtollLogo className={cn('size-4', destination === 'atoll' && 'text-primary')}/>Atoll</Segment>
+              <Segment value="file"><HardDriveDownload className={cn('size-4', destination === 'file' && 'text-primary')}/>Fichier ou clé USB</Segment>
+            </Segments>
             {!destinations.canImport && destinations.reason && <p className="text-sm text-muted-foreground">{destinations.reason}</p>}
           </div>}
           <div className="grid gap-2">

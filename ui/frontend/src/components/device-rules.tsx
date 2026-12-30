@@ -11,7 +11,7 @@ import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, 
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { Segment, Segments } from '@/components/segments';
 
 // The kinds the rules can turn off, by KindKey.
 const kindLabels: Record<string, string> = {
@@ -119,10 +119,10 @@ function DeviceRefDialog({title, onAdd, onClose}: {title: string; onAdd(ref: Dev
           <DialogDescription>{`Pour « ${title} », branché ou non.`}</DialogDescription>
         </DialogHeader>
         <div className="grid gap-3">
-          <ToggleGroup type="single" variant="outline" value={bus} onValueChange={b => { if (b) setBus(b as Bus); }} className="w-full" aria-label="Type de connexion">
-            <ToggleGroupItem value="usb" className="flex-1">USB</ToggleGroupItem>
-            <ToggleGroupItem value="bluetooth" className="flex-1">Bluetooth</ToggleGroupItem>
-          </ToggleGroup>
+          <Segments value={bus} onValueChange={b => { if (b) setBus(b as Bus); }} className="w-full" aria-label="Type de connexion">
+            <Segment value="usb" className="flex-1">USB</Segment>
+            <Segment value="bluetooth" className="flex-1">Bluetooth</Segment>
+          </Segments>
           {bus === 'usb' ? <>
             <div className="grid grid-cols-2 gap-3">
               <div className="grid gap-1.5">

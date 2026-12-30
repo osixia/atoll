@@ -10,7 +10,7 @@ import { Dialog, DialogChoiceMedia, DialogContent, DialogDescription, DialogFoot
 import { Hint } from '@/components/hint';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { Segment, Segments } from '@/components/segments';
 import { Input } from '@/components/ui/input';
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle } from '@/components/ui/item';
 import { settingRules } from '@/components/admin-rules';
@@ -285,10 +285,10 @@ function UsageRow({user, network, usage, disabled, description, onChoose}: {
   user: User; network: string; usage: Usage; disabled: boolean; description?: ReactNode; onChoose(usage: Usage): void;
 }) {
   return <SettingsRow title={<UserName user={user}/>} description={description}>
-    <ToggleGroup type="single" variant="outline" size="sm" value={usage} disabled={disabled} aria-label={`${network} pour ${user.name}`}
+    <Segments size="sm" value={usage} disabled={disabled} aria-label={`${network} pour ${user.name}`}
       onValueChange={next => { if (next) onChoose(next as Usage); }}>
-      {usages.map(([key, label]) => <ToggleGroupItem key={key} value={key}>{label}</ToggleGroupItem>)}
-    </ToggleGroup>
+      {usages.map(([key, label]) => <Segment key={key} value={key}>{label}</Segment>)}
+    </Segments>
   </SettingsRow>;
 }
 
@@ -476,11 +476,11 @@ function Destinations({prefix, value, onChange, busy, label, error}: {prefix: st
   const [typed, setTyped] = useState(all ? '' : value);
   return <div className="grid gap-2">
     <Label id={`${prefix}-scope`}>{label}</Label>
-    <ToggleGroup type="single" variant="outline" size="sm" value={all ? 'all' : 'some'} disabled={busy} aria-labelledby={`${prefix}-scope`}
+    <Segments size="sm" value={all ? 'all' : 'some'} disabled={busy} aria-labelledby={`${prefix}-scope`}
       onValueChange={next => { if (next) onChange(next === 'all' ? everything : typed); }}>
-      <ToggleGroupItem value="some"><Network className={cn('size-4', !all && 'text-primary')} aria-hidden="true"/>Certains réseaux</ToggleGroupItem>
-      <ToggleGroupItem value="all"><Globe className={cn('size-4', all && 'text-primary')} aria-hidden="true"/>Tout Internet</ToggleGroupItem>
-    </ToggleGroup>
+      <Segment value="some"><Network className={cn('size-4', !all && 'text-primary')} aria-hidden="true"/>Certains réseaux</Segment>
+      <Segment value="all"><Globe className={cn('size-4', all && 'text-primary')} aria-hidden="true"/>Tout Internet</Segment>
+    </Segments>
     {!all && <Input id={`${prefix}-allowed`} aria-labelledby={`${prefix}-scope`} value={value} placeholder="10.10.0.0/16, 192.168.10.0/24" disabled={busy} autoComplete="off" spellCheck={false}
         aria-invalid={!!error || undefined} onChange={e => { setTyped(e.target.value); onChange(e.target.value); }}/>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

@@ -7,7 +7,7 @@ import { AdvancedSection } from '@/components/advanced-settings';
 import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/settings-group';
 import { Switch } from '@/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { Segment, Segments } from '@/components/segments';
 
 type Run = (action: () => Promise<void>) => Promise<void>;
 
@@ -85,11 +85,11 @@ function LockRows({state, busy, run, admin}: Props & {admin: boolean}) {
       </div>
     </SettingsRow>}
     <SettingsRow className="py-3.5">
-      <ToggleGroup type="single" variant="outline" value={place} onValueChange={value => value && setPlace(value as 'usual' | 'public')}
+      <Segments value={place} onValueChange={value => value && setPlace(value as 'usual' | 'public')}
         className="grid w-full grid-cols-2" aria-label="Délais">
-        <ToggleGroupItem value="usual">Habituel</ToggleGroupItem>
-        <ToggleGroupItem value="public">Lieu public</ToggleGroupItem>
-      </ToggleGroup>
+        <Segment value="usual">Habituel</Segment>
+        <Segment value="public">Lieu public</Segment>
+      </Segments>
     </SettingsRow>
     {names.map(name => <LockDelayRow key={name + place} state={state} busy={busy} run={run} name={name} isPublic={isPublic} admin={admin}/>)}
   </>;

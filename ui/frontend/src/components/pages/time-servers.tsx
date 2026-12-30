@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { Segment, Segments } from '@/components/segments';
 import { USBFileChooser } from '@/components/usb-file-chooser';
 import { administrationShown } from '@/lib/admin';
 import { lockedForAll, setBy } from '@/lib/organization';
@@ -44,10 +44,10 @@ export function TimeServersSection({state, busy, run}: Props) {
         <Button variant="ghost" disabled={busy || (same(names) && !own)} onClick={() => {setDraft(sources.defaults); setOwn(false); setCertificate(null);}}>Reprendre les serveurs par défaut</Button>
         <div className="grid gap-1.5">
           <Label htmlFor="time-authority">Certificat des serveurs</Label>
-          <ToggleGroup id="time-authority" type="single" variant="outline" value={own ? 'own' : 'usual'} disabled={busy} onValueChange={v => {if (v) {setOwn(v === 'own'); setCertificate(null);}}} className="w-full">
-            <ToggleGroupItem value="usual" className="flex-1">Fourni par Atoll</ToggleGroupItem>
-            <ToggleGroupItem value="own" className="flex-1">Propre à l’organisation</ToggleGroupItem>
-          </ToggleGroup>
+          <Segments id="time-authority" value={own ? 'own' : 'usual'} disabled={busy} onValueChange={v => {if (v) {setOwn(v === 'own'); setCertificate(null);}}} className="w-full">
+            <Segment value="usual" className="flex-1">Fourni par Atoll</Segment>
+            <Segment value="own" className="flex-1">Propre à l’organisation</Segment>
+          </Segments>
           {!own && <p className="text-xs text-muted-foreground">Pour les serveurs par défaut et ceux que certifie Let’s Encrypt.</p>}
           {own && sources.authority && <p className="text-sm text-muted-foreground">{sources.authority.name || 'Certificat enregistré'}. Sans nouveau certificat, il est gardé.</p>}
           {own && <USBFileChooser kind="certificate" contents="le certificat racine de l’organisation (.pem, .crt ou .cer)" value={certificate} state={state} busy={busy} run={run} onChange={setCertificate}/>}

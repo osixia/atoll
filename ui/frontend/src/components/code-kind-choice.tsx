@@ -4,7 +4,7 @@ import { Spinner } from '@/components/ui/spinner';
 import type { KeyCheck } from '@/bridge';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Label } from '@/components/ui/label';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { Segment, Segments } from '@/components/segments';
 import { cn, segment } from '@/lib/utils';
 
 // The start and the session report the same reason when a key cannot be used.
@@ -18,13 +18,13 @@ export function keyUnavailable(by?: string) {
 // Radix sends an empty value when the selected item is pressed again: kept.
 export function CodeKindChoice({useKey, disabled, onChange}: {useKey: boolean; disabled?: boolean; onChange: (useKey: boolean) => void}) {
   const selected = useKey ? 'key' : 'code';
-  return <ToggleGroup type="single" variant="outline" value={selected} disabled={disabled}
+  return <Segments framed value={selected} disabled={disabled}
     aria-label="Protéger par" className="grid w-full auto-cols-fr grid-flow-col" onValueChange={value => {
       if (value && value !== selected) onChange(value === 'key');
     }}>
-    <ToggleGroupItem value="code" className={segment}><RectangleEllipsis className={cn(!useKey && 'text-primary')} aria-hidden="true"/>Un code</ToggleGroupItem>
-    <ToggleGroupItem value="key" className={segment}><KeyRound className={cn(useKey && 'text-primary')} aria-hidden="true"/>Ma clé de sécurité</ToggleGroupItem>
-  </ToggleGroup>;
+    <Segment value="code" className={segment}><RectangleEllipsis className={cn(!useKey && 'text-primary')} aria-hidden="true"/>Un code</Segment>
+    <Segment value="key" className={segment}><KeyRound className={cn(useKey && 'text-primary')} aria-hidden="true"/>Ma clé de sécurité</Segment>
+  </Segments>;
 }
 
 // The same choice in a step of its own, at the first start: two cards,

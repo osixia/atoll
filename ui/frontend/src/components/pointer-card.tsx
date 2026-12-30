@@ -8,7 +8,7 @@ import { SettingsChoice, SettingsRow, SettingsSection } from '@/components/setti
 import { InputLock, inputImposed, SliderRow } from '@/components/keyboard-card';
 import { RadioGroup } from '@/components/ui/radio-group';
 import { Switch } from '@/components/ui/switch';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { Segment, Segments } from '@/components/segments';
 
 type Run = (action: () => Promise<void>) => Promise<void>;
 
@@ -37,14 +37,14 @@ export function PointerSection({state, busy, run}: {state: State; busy: boolean;
     {error && <SettingsRow description={<span className="text-destructive">{error}</span>}/>}
     <SettingsRow title={<span id="pointer-primary">Bouton principal</span>} description={<span id="pointer-primary-description">Le bouton qui sélectionne et ouvre.</span>}>
       <InputLock state={state} option="pointerLeftHanded" what="le bouton principal" busy={busy} run={run}/>
-      <ToggleGroup type="single" variant="outline" size="sm" value={primaryButton} disabled={off('pointerLeftHanded')}
+      <Segments size="sm" value={primaryButton} disabled={off('pointerLeftHanded')}
         aria-labelledby="pointer-primary" aria-describedby="pointer-primary-description"
         onValueChange={value => {
           if ((value === 'left' || value === 'right') && value !== primaryButton) set({leftHanded: value === 'right'});
         }}>
         {([['left', 'Gauche', MouseLeft], ['right', 'Droite', MouseRight]] as const).map(([value, label, Icon]) =>
-          <ToggleGroupItem key={value} value={value}><Icon className={cn('size-4', primaryButton === value && 'text-primary')} aria-hidden="true"/>{label}</ToggleGroupItem>)}
-      </ToggleGroup>
+          <Segment key={value} value={value}><Icon className={cn('size-4', primaryButton === value && 'text-primary')} aria-hidden="true"/>{label}</Segment>)}
+      </Segments>
     </SettingsRow>
     <SliderRow id="pointer-speed" label="Vitesse du pointeur" lock={<InputLock state={state} option="pointerSpeed" what="la vitesse du pointeur" busy={busy} run={run}/>}
       valueText={value => value === 0 ? 'Vitesse normale' : `${Math.round(Math.abs(value) * 100)} pour cent vers ${value < 0 ? 'le plus lent' : 'le plus rapide'}`}

@@ -6,7 +6,7 @@ import { Label } from '@/components/ui/label';
 import { cn, segment } from '@/lib/utils';
 import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { Segment, Segments } from '@/components/segments';
 import { SettingsRow } from '@/components/settings-group';
 
 type Run = (action: () => Promise<void>) => Promise<void>;
@@ -44,10 +44,10 @@ export function NightLightSettings({state, busy, run}: {state: State; busy: bool
     {error && <SettingsRow description={<span className="text-destructive">{error}</span>}/>}
     <SettingsRow>
       <span id="night-mode" className="sr-only">Mode nuit</span>
-      <ToggleGroup type="single" variant="outline" value={current.mode} disabled={disabled} aria-labelledby="night-mode"
+      <Segments framed value={current.mode} disabled={disabled} aria-labelledby="night-mode"
         onValueChange={mode => mode && mode !== current.mode && set({mode: mode as NightMode})} className="grid w-full auto-cols-fr grid-flow-col">
-        {modes.map(([value, label, Icon, color]) => <ToggleGroupItem key={value} value={value} className={segment}><Icon className={cn(value === current.mode && color)}/>{label}</ToggleGroupItem>)}
-      </ToggleGroup>
+        {modes.map(([value, label, Icon, color]) => <Segment key={value} value={value} className={segment}><Icon className={cn(value === current.mode && color)}/>{label}</Segment>)}
+      </Segments>
     </SettingsRow>
     {current.mode === 'schedule' && <SettingsRow title="Heures">
       <div className="flex items-center gap-2 text-sm text-muted-foreground">

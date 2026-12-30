@@ -6,7 +6,7 @@ import { cn, segment } from '@/lib/utils';
 import { Switch } from '@/components/ui/switch';
 import { Progress } from '@/components/ui/progress';
 import { Hint } from '@/components/hint';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { Segment, Segments } from '@/components/segments';
 import { SettingsRow } from '@/components/settings-group';
 import type { ReactNode } from 'react';
 
@@ -169,16 +169,16 @@ export function ProfileChoice({state, busy, run}: {state: State; busy: boolean; 
   const available = state.power.profiles.filter(p => p.available).sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
   // In the administrator mode, the profile is the default of the policy too (FixLock).
   const set = (id: string) => void run(() => (settingRules(state) && !batteryOptimizationActive(state) ? api().SetPolicyPowerProfile : api().SetPowerProfile)(id as PowerProfileID));
-  return <ToggleGroup type="single" variant="outline" value={activeProfile} disabled={busy || !canChooseProfile(state)}
+  return <Segments framed value={activeProfile} disabled={busy || !canChooseProfile(state)}
     onValueChange={id => !busy && id && id !== activeProfile && set(id)} className="grid w-full auto-cols-fr grid-flow-col" aria-label="Profil d’énergie" data-reader-position="off">
     {available.map(p => {
       const Icon = profiles[p.id].icon;
       return <Hint key={p.id} label={profiles[p.id].description}>
-        <ToggleGroupItem value={p.id} className={segment}
+        <Segment value={p.id} className={segment}
           aria-label={`Profil d’énergie, ${profiles[p.id].title}${p.id !== activeProfile && activeTitle ? `, profil actif ${activeTitle}` : ''}`}>
           <Icon aria-hidden="true" className={cn(p.id === activeProfile && profiles[p.id].color)}/>{profiles[p.id].title}
-        </ToggleGroupItem>
+        </Segment>
       </Hint>;
     })}
-  </ToggleGroup>;
+  </Segments>;
 }

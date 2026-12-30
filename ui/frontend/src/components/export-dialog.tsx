@@ -17,7 +17,7 @@ import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { Segment, Segments } from '@/components/segments';
 import { useAccountName } from '@/lib/account-name';
 import { cn } from '@/lib/utils';
 
@@ -193,10 +193,10 @@ export function ExportForm({state, busy, run, done, options}: {state: State; bus
             {people.map(p => <PersonRows key={p.key} id={`${id}-${p.key}`} person={p} account={account} chosen={chosen(p)} closed={isClosed(p)} model={model} you={p.key === openPerson}
               choose={on => choose(p, on)} change={next => change(p, next)}/>)}
             {model && selection.people.length > 0 && selection.people.some(p => (p.islets?.length ?? 0) > 0) && <SettingsRow title="Partir de">
-              <ToggleGroup type="single" variant="outline" size="sm" value={selection.base_state ? 'base' : 'current'} aria-label="État des îlots" onValueChange={v => { if (v) setSelection(s => ({...s, base_state: v === 'base'})); }}>
-                <ToggleGroupItem value="base">Leur état de base</ToggleGroupItem>
-                <ToggleGroupItem value="current">Leur état actuel</ToggleGroupItem>
-              </ToggleGroup>
+              <Segments size="sm" value={selection.base_state ? 'base' : 'current'} aria-label="État des îlots" onValueChange={v => { if (v) setSelection(s => ({...s, base_state: v === 'base'})); }}>
+                <Segment value="base">Leur état de base</Segment>
+                <Segment value="current">Leur état actuel</Segment>
+              </Segments>
             </SettingsRow>}
           </SettingsGroup>
           </RadioGroup>
@@ -211,11 +211,11 @@ export function ExportForm({state, busy, run, done, options}: {state: State; bus
     {header('Protéger l’export')}
     <div className="grid gap-2">
       <Label id={`${id}-p`}>Protection</Label>
-      <ToggleGroup type="single" variant="outline" size="sm" value={mode} aria-labelledby={`${id}-p`} className="w-fit" onValueChange={v => { if (v) { setMode(v as Mode); setPassword(''); } }}>
-        <ToggleGroupItem value="generated">Générer un code</ToggleGroupItem>
-        <ToggleGroupItem value="password">Choisir un mot de passe</ToggleGroupItem>
-        <ToggleGroupItem value="clear">Sans protection</ToggleGroupItem>
-      </ToggleGroup>
+      <Segments size="sm" value={mode} aria-labelledby={`${id}-p`} className="w-fit" onValueChange={v => { if (v) { setMode(v as Mode); setPassword(''); } }}>
+        <Segment value="generated">Générer un code</Segment>
+        <Segment value="password">Choisir un mot de passe</Segment>
+        <Segment value="clear">Sans protection</Segment>
+      </Segments>
     </div>
     {mode === 'generated' && <p className="text-sm text-muted-foreground">Un code propre à cet export vous sera donné à la fin. Il sera demandé pour l’importer.</p>}
     {mode === 'password' && <div className="grid gap-2">

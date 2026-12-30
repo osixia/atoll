@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { Segment, Segments } from '@/components/segments';
 import { Brightness } from '@/components/brightness';
 import { ScreenNumber } from '@/components/veil';
 import { ScreensPreview } from '@/components/screens-preview';
@@ -122,15 +122,15 @@ export function DisplaySections({state, busy, run}: {state: State; busy: boolean
           <p className="text-center text-sm text-muted-foreground">Déplacez les écrans pour retrouver leur place sur votre bureau.</p>
           {/* Aligned in the preview, applied with the rest; none marked
               while the screens were placed by hand. */}
-          <ToggleGroup type="single" variant="outline" size="sm" value={alignment} disabled={busy} aria-label="Aligner les écrans" className="mx-auto"
+          <Segments size="sm" value={alignment} disabled={busy} aria-label="Aligner les écrans" className="mx-auto"
             onValueChange={value => {
               const next = alignments.find(([key]) => key === value);
               if (next && value !== alignment) stagePositions(outputs.map(o => ({...o, y: o.enabled ? Math.round((tallest - size(o).h) * next[2]) : o.y})));
             }}>
             {alignments.map(([key, label, , Icon]) => <Hint key={key} label={`Aligner ${label.toLowerCase()}`}>
-              <ToggleGroupItem value={key} aria-label={`Aligner ${label.toLowerCase()}`}><Icon className={cn('size-4', alignment === key && 'text-primary')} aria-hidden="true"/></ToggleGroupItem>
+              <Segment value={key} aria-label={`Aligner ${label.toLowerCase()}`}><Icon className={cn('size-4', alignment === key && 'text-primary')} aria-hidden="true"/></Segment>
             </Hint>)}
-          </ToggleGroup>
+          </Segments>
         </>}
       </SettingsRow>}
     </SettingsGroup>

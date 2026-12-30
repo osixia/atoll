@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { Segment, Segments } from '@/components/segments';
 import { USBFileChooser } from '@/components/usb-file-chooser';
 
 // The Wi-Fi networks and the cable of the policy, changed in the
@@ -34,10 +34,10 @@ function ServerFields({id, server, authority, state, busy, run, edit}: {id: stri
     </div>
     <div className="grid gap-1.5">
       <Label htmlFor={`${id}-authority`}>Certificat du serveur</Label>
-      <ToggleGroup id={`${id}-authority`} type="single" variant="outline" value={server.ownAuthority ? 'own' : 'usual'} onValueChange={v => { if (v) edit({ownAuthority: v === 'own', certificate: null}); }} className="w-full">
-        <ToggleGroupItem value="usual" className="flex-1">Reconnu partout</ToggleGroupItem>
-        <ToggleGroupItem value="own" className="flex-1">Propre à l’organisation</ToggleGroupItem>
-      </ToggleGroup>
+      <Segments id={`${id}-authority`} value={server.ownAuthority ? 'own' : 'usual'} onValueChange={v => { if (v) edit({ownAuthority: v === 'own', certificate: null}); }} className="w-full">
+        <Segment value="usual" className="flex-1">Reconnu partout</Segment>
+        <Segment value="own" className="flex-1">Propre à l’organisation</Segment>
+      </Segments>
       {server.ownAuthority && <>
         {authority && <p className="text-sm text-muted-foreground">{authority.name || 'Certificat enregistré'}{authority.until * 1000 < Date.now() ? ', plus valable depuis le ' : ', valable jusqu’au '}{day(authority.until)}. Sans nouveau certificat, il est gardé.</p>}
         <USBFileChooser kind="certificate" contents="le certificat racine de l’organisation (.pem, .crt ou .cer)" value={server.certificate} state={state} busy={busy} run={run} onChange={certificate => edit({certificate})}/>
@@ -97,11 +97,11 @@ export function WiFiDialog({wifi, state, busy, run, onClose}: {wifi: OrgWiFi; st
           </div>
           <div className="grid gap-1.5">
             <Label htmlFor={`${id}-security`}>Protection</Label>
-            <ToggleGroup id={`${id}-security`} type="single" variant="outline" value={form.security} onValueChange={v => { if (v) edit({security: v as OrgWiFiSecurity}); }} className="w-full">
-              <ToggleGroupItem value="personal" className="flex-1">Mot de passe</ToggleGroupItem>
-              <ToggleGroupItem value="enterprise" className="flex-1">{form.method === 'tls' ? 'Certificat' : 'Identifiant'}</ToggleGroupItem>
-              <ToggleGroupItem value="open" className="flex-1">Aucune</ToggleGroupItem>
-            </ToggleGroup>
+            <Segments id={`${id}-security`} value={form.security} onValueChange={v => { if (v) edit({security: v as OrgWiFiSecurity}); }} className="w-full">
+              <Segment value="personal" className="flex-1">Mot de passe</Segment>
+              <Segment value="enterprise" className="flex-1">{form.method === 'tls' ? 'Certificat' : 'Identifiant'}</Segment>
+              <Segment value="open" className="flex-1">Aucune</Segment>
+            </Segments>
           </div>
           {form.security === 'personal' && <div className="grid gap-1.5">
             <Label htmlFor={`${id}-password`}>Mot de passe</Label>

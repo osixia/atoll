@@ -18,7 +18,7 @@ import { Hint } from '@/components/hint';
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from '@/components/ui/item';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { Segment, Segments } from '@/components/segments';
 import { Spinner } from '@/components/ui/spinner';
 import { SettingsGroup, SettingsLabel, SettingsMore, SettingsRow } from '@/components/settings-group';
 import { MiniSection } from '@/components/mini-view';
@@ -667,11 +667,11 @@ function OtherWiFiDialog({busy, run, certify, done}: {busy: boolean; run: Run; c
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor={`${id}-security`}>Protection</Label>
-          <ToggleGroup id={`${id}-security`} type="single" variant="outline" value={security} onValueChange={v => { if (v) setSecurity(v as OtherSecurity); }} className="w-full">
-            <ToggleGroupItem value="personal" className="flex-1">Mot de passe</ToggleGroupItem>
-            <ToggleGroupItem value="enterprise" className="flex-1">Identifiant</ToggleGroupItem>
-            <ToggleGroupItem value="open" className="flex-1">Aucune</ToggleGroupItem>
-          </ToggleGroup>
+          <Segments id={`${id}-security`} value={security} onValueChange={v => { if (v) setSecurity(v as OtherSecurity); }} className="w-full">
+            <Segment value="personal" className="flex-1">Mot de passe</Segment>
+            <Segment value="enterprise" className="flex-1">Identifiant</Segment>
+            <Segment value="open" className="flex-1">Aucune</Segment>
+          </Segments>
         </div>
         {security === 'personal' && <div className="grid gap-1.5">
           <Label htmlFor={`${id}-password`}>Mot de passe</Label>
