@@ -156,7 +156,7 @@ func TestBluetoothControllerAndIndividualDevicesDoNotOverlap(t *testing.T) {
 }
 
 func TestBluetoothNeverTakesSharedGPUOrStorageGroup(t *testing.T) {
-	for _, class := range []string{"0x030000", "0x010802", "0x080501"} {
+	for _, class := range []string{"0x030000", "0x010802"} {
 		t.Run(class, func(t *testing.T) {
 			f := newFixture(t)
 			c := f.pci(t, "0000:00:14.0", "0x0c0330", "1")
@@ -397,5 +397,49 @@ func TestPluggedKinds(t *testing.T) {
 	got := PluggedKinds(f.root, "0000:00:14.0")
 	if strings.Join(got, ",") != "camera,storage" {
 		t.Fatalf("kinds %v", got)
+	}
+}
+
+// The memory card reader the Intel chipsets put in the IOMMU group of the
+// USB controller goes with it, empty or not; never one that drives an
+// internal memory, or a card the computer uses, nor a reader alone.
+func TestCardReaderGoesWithItsUSBController(t *testing.T) {
+	const usb, reader = "0000:00:14.0", "0000:00:14.5"
+	for name, c := range map[string]struct {
+		kind    string
+		mounted bool
+		want    string
+		why     int
+	}{
+		"empty":        {want: usb + "," + reader},
+		"card":         {kind: "SD\n", want: usb + "," + reader},
+		"mounted card": {kind: "SD\n", mounted: true, why: USBDisk},
+		"eMMC":         {kind: "MMC\n", why: USBShared},
+		"network card": {kind: "SDIO\n", why: USBShared},
+		"unknown":      {kind: "\n", why: USBShared},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.pci(t, usb, "0x0c0330", "4")
+			f.pci(t, "0000:00:14.2", "0x050000", "4")
+			sd := f.pci(t, reader, "0x080501", "4")
+			f.pci(t, "0000:00:1a.0", "0x080501", "5")
+			host := filepath.Join(sd, "mmc_host/mmc0")
+			put(t, filepath.Join(host, "uevent"), "")
+			if c.kind != "" {
+				card := filepath.Join(host, "mmc0:1234")
+				put(t, filepath.Join(card, "type"), c.kind)
+				disk := filepath.Join(card, "block/mmcblk0")
+				put(t, filepath.Join(disk, "size"), "2048")
+				link(t, disk, filepath.Join(f.root, "class/block/mmcblk0"))
+				link(t, disk, filepath.Join(f.root, "dev/block/179:0"))
+			}
+			if c.mounted {
+				put(t, f.mounts, "1 0 179:0 / /media rw - vfat /dev/mmcblk0 rw\n")
+			}
+			if p := f.plan(t, nil); p.Values[Controllers] != c.want || p.USBKept != c.why {
+				t.Fatalf("given %q, kept %d", p.Values[Controllers], p.USBKept)
+			}
+		})
 	}
 }

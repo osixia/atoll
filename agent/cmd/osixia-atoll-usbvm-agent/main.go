@@ -42,6 +42,7 @@ func main() {
 	kernel := vminit.Start("osixia-atoll-usbvm-agent: ")
 	go serveRedirects()
 	go logKernel()
+	go cards.follow()
 	inventory := &latest{changed: make(chan struct{}, 1)}
 	go scan(inventory)
 	hello := &usbvmv1.VmMessage{Body: &usbvmv1.VmMessage_Hello{Hello: &usbvmv1.Hello{Kernel: kernel}}}

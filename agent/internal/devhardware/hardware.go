@@ -116,6 +116,43 @@ func group(root, pci string, allowed func(string) bool) []string {
 // USBController tells whether pci is a USB controller.
 func USBController(root, pci string) bool { return usbController(root, pci) }
 
+// CardReader tells whether pci is a memory card reader of the standard kind
+// (SDHCI), which some chipsets put in the IOMMU group of their USB controller.
+func CardReader(root, pci string) bool {
+	return strings.HasPrefix(attribute(root, pci, "class"), "0x0805")
+}
+
+// internalMemory tells whether the reader pci drives a memory soldered in the
+// computer (eMMC), which is a disk of the computer, used or not. A reader
+// whose cards cannot be listed counts as one. Without a driver, or held by
+// VFIO, it shows none: the USB VM never serves such a memory (card.go of its
+// agent).
+func internalMemory(root, pci string) bool {
+	hosts, err := os.ReadDir(filepath.Join(root, "bus/pci/devices", pci, "mmc_host"))
+	if os.IsNotExist(err) {
+		return false
+	}
+	if err != nil {
+		return true
+	}
+	for _, host := range hosts {
+		dir := filepath.Join(root, "bus/pci/devices", pci, "mmc_host", host.Name())
+		cards, err := os.ReadDir(dir)
+		if err != nil {
+			return true
+		}
+		for _, card := range cards {
+			if !strings.HasPrefix(card.Name(), host.Name()+":") {
+				continue
+			}
+			if kind, err := readSmall(filepath.Join(dir, card.Name(), "type")); err != nil || kind != "SD" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func usbController(root, pci string) bool {
 	return strings.HasPrefix(attribute(root, pci, "class"), "0x0c03")
 }
@@ -446,7 +483,8 @@ func Discover(root, mounts, swaps string, existing map[string]string, served []s
 		}
 		p.Bluetooth = p.Bluetooth || bluetooth
 	}
-	// Every USB controller, with its whole IOMMU group: its Thunderbolt or
+	// Every USB controller, with its whole IOMMU group: the memory card reader
+	// in it, which the USB VM reads as a USB drive, and its Thunderbolt or
 	// USB4 controllers go with it, their PCIe ports staying on the computer,
 	// which osixia-atoll-agent keeps from driving what appears there (usbvm.HoldPorts).
 	for _, entry := range entries {
@@ -455,7 +493,8 @@ func Discover(root, mounts, swaps string, existing map[string]string, served []s
 			continue
 		}
 		members := group(root, controller, func(member string) bool {
-			return usbController(root, member) || Thunderbolt(root, member) || idleMemory(root, member)
+			return usbController(root, member) || Thunderbolt(root, member) || idleMemory(root, member) ||
+				CardReader(root, member) && !internalMemory(root, member)
 		})
 		// An idle memory of the chipset stays without driver, outside any VM.
 		members = slices.DeleteFunc(members, func(member string) bool { return idleMemory(root, member) })

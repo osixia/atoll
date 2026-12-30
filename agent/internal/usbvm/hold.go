@@ -58,8 +58,9 @@ func LoadHostDrivers(ctx context.Context) error {
 	return exec.CommandContext(ctx, "/usr/bin/udevadm", "settle", "--timeout=10").Run()
 }
 
-// ReleaseControllers gives the computer back the USB controllers marked for
-// the USB VM that no driver holds: libvirt clears its mark when it gives a
+// ReleaseControllers gives the computer back the USB controllers, and the
+// card readers given with them, marked for the USB VM that no driver holds:
+// libvirt clears its mark when it gives a
 // controller back, not HoldControllers' of a VM that never held it. For the
 // computer taking back its USB in an added session, and osixia-atoll recover.
 func ReleaseControllers() error {
@@ -72,7 +73,7 @@ func ReleaseControllers() error {
 	for _, e := range entries {
 		pci := e.Name()
 		dir := filepath.Join(pciDevices, pci)
-		if !pciAddress.MatchString(pci) || !devhardware.USBController(root, pci) || read(filepath.Join(dir, "driver_override")) != heldDriver {
+		if !pciAddress.MatchString(pci) || !devhardware.USBController(root, pci) && !devhardware.CardReader(root, pci) || read(filepath.Join(dir, "driver_override")) != heldDriver {
 			continue
 		}
 		if _, err := os.Lstat(filepath.Join(dir, "driver")); err == nil {

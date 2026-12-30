@@ -98,7 +98,7 @@ func usbKernelLine(record string) (string, bool) {
 	if strings.Contains(message, "SerialNumber") {
 		return "", false
 	}
-	for _, about := range []string{"usb ", "hub ", "xhci", "usb-storage", "uas", "usbhid", "hid-generic", "input: ", "sd ", "scsi "} {
+	for _, about := range []string{"usb ", "hub ", "xhci", "usb-storage", "uas", "mmc", "usbhid", "hid-generic", "input: ", "sd ", "scsi "} {
 		if strings.Contains(message, about) {
 			return message, true
 		}

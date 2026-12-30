@@ -502,7 +502,7 @@ func unprotectedReason(kind int) agentv1.UnprotectedReason {
 func usbKept(kind int) string {
 	switch kind {
 	case devhardware.USBDisk:
-		return "Un disque dont cet ordinateur se sert est branché sur ses prises USB."
+		return "Cet ordinateur se sert d’un disque ou d’une carte mémoire qui y est branché."
 	case devhardware.USBInventory:
 		return "Les disques de cet ordinateur n’ont pas pu être vérifiés."
 	}

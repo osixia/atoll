@@ -185,6 +185,9 @@ func rebind(busID string) {
 			log.Printf("redirect %s: %s back to its driver: %v", busID, filepath.Base(i), err)
 		}
 	}
+	if isCard(busID) {
+		cards.back()
+	}
 }
 
 // redirectDevice runs usbredirect on the device busID, plugged in as number,

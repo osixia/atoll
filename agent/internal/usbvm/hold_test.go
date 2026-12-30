@@ -22,6 +22,8 @@ func TestHoldControllers(t *testing.T) {
 		"0000:00:0d.0/driver_override": "(null)",
 		"0000:05:00.0/class":           "0x0c0330",
 		"0000:05:00.0/driver_override": "(null)",
+		"0000:00:14.5/class":           "0x080501",
+		"0000:00:14.5/driver_override": "(null)",
 		"0000:00:02.0/class":           "0x030000",
 		"0000:00:02.0/driver_override": "vfio-pci",
 		"../drivers_probe":             "",
@@ -32,7 +34,7 @@ func TestHoldControllers(t *testing.T) {
 	}
 	// 05:00.0 already driven by the computer.
 	_ = os.Symlink(filepath.Join(root, "bus/pci/drivers/xhci_hcd"), filepath.Join(pciDevices, "0000:05:00.0/driver"))
-	if err := HoldControllers([]string{"0000:00:14.0", "0000:00:0d.0", "0000:05:00.0"}); err != nil {
+	if err := HoldControllers([]string{"0000:00:14.0", "0000:00:14.5", "0000:00:0d.0", "0000:05:00.0"}); err != nil {
 		t.Fatal(err)
 	}
 	for pci, want := range map[string]string{"0000:00:14.0": "vfio-pci", "0000:00:0d.0": "vfio-pci", "0000:05:00.0": "(null)"} {
@@ -48,12 +50,12 @@ func TestHoldControllers(t *testing.T) {
 	if err := ReleaseControllers(); err != nil {
 		t.Fatal(err)
 	}
-	for pci, want := range map[string]string{"0000:00:14.0": "", "0000:00:0d.0": "vfio-pci", "0000:00:02.0": "vfio-pci"} {
+	for pci, want := range map[string]string{"0000:00:14.0": "", "0000:00:14.5": "", "0000:00:0d.0": "vfio-pci", "0000:00:02.0": "vfio-pci"} {
 		if got := read(filepath.Join(pciDevices, pci, "driver_override")); got != want {
 			t.Fatalf("after release, %s: %q, not %q", pci, got, want)
 		}
 	}
-	if got := read(filepath.Join(pciDevices, "../drivers_probe")); got != "0000:00:14.0" {
+	if got := read(filepath.Join(pciDevices, "../drivers_probe")); got != "0000:00:14.5" {
 		t.Fatalf("probed: %q", got)
 	}
 }

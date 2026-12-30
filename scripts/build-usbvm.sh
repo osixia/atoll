@@ -19,9 +19,13 @@ cd "$(dirname "$0")/.."
 # USB4 controllers given with the USB ones: it opens the USB and DisplayPort
 # tunnels of the docks; no PCIe tunnel is ever authorized here, and osixia-atoll-agent
 # keeps the computer from driving one (agent/internal/usbvm/thunderbolt.go).
+# sdhci_pci and mmc_block read the memory cards of a reader given with the
+# USB controllers of its group; dummy_hcd and usb_f_mass_storage show the card
+# as a USB drive (card.go of the agent).
 wanted=(xhci_pci xhci_pci_renesas ehci_pci ohci_pci uhci_hcd
 	usb-storage uas sd_mod vfat ext4 exfat isofs nls_cp437 nls_utf8 nls_iso8859-1
-	evdev usbhid hid-generic hid-multitouch snd-usb-audio usbip-host vmw_vsock_virtio_transport btusb cmac thunderbolt)
+	evdev usbhid hid-generic hid-multitouch snd-usb-audio usbip-host vmw_vsock_virtio_transport btusb cmac thunderbolt
+	sdhci_pci mmc_block dummy_hcd usb_f_mass_storage)
 
 sysvm_begin bin/usbvm ./agent/cmd/osixia-atoll-usbvm-agent
 # usbredirect, the redirection USB of QEMU, which serves a device to an
