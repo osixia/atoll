@@ -58,7 +58,8 @@ export function deviceStatus(d: Peripheral, islets: Islet[] = []): string {
   if (d.ignored && !d.attached) return 'Pas utilisé pour l’instant';
   if (d.attached) return `Dans ${isletName(islets, d.attached) || 'un îlot'}`;
   const last = d.last && isletName(islets, d.last);
-  return 'En attente' + (last ? ` · utilisé en dernier dans ${last}` : '');
+  // Nothing to do here: an islet takes it from its bar, if one may.
+  return (d.allowed.length ? 'Prêt, à choisir dans la barre d’un îlot' : 'Pas utilisé pour l’instant') + (last ? ` · utilisé en dernier dans ${last}` : '');
 }
 
 // A connected device is framed in the colour of the environment it is given

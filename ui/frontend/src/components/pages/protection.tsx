@@ -97,7 +97,7 @@ export function ProtectionPage({state, busy, run}: {state: State; busy: boolean;
   // mode open, the protections of the computer after them: its own, who
   // holds each function, the keyboards let in before a session, the
   // forbidden modules.
-  return <div className="grid items-start gap-x-6 gap-y-8 lg:grid-cols-2">
+  return <div className="grid items-start gap-x-10 gap-y-8 lg:grid-cols-2">
     {(!list.length || (!any && !state.vault?.available)) && <p className="px-1 text-sm text-muted-foreground lg:col-span-2">Le service Osixia Atoll ne répond pas.</p>}
     {nothing && <p className="px-1 text-sm text-muted-foreground lg:col-span-2">Rien à régler ici pour l’instant.</p>}
     {/* What the computer drives itself, with the basic protection: first,

@@ -42,6 +42,22 @@ test('a system update alone can be deferred and retried, then shows ready withou
   } finally { view.unmount(); delete window.go; }
 });
 
+test('the choice is on the row of the only update, and on its own when there are several', () => {
+  const islet = {id: 'a', name: 'Travail', color: '#2563eb', icon: 'briefcase'};
+  const page = (system: object | null, plan = {}) => <PendingUpdates detail busy={false} run={run} state={{...offer, environments: [islet], systemUpdate: system,
+    isletUpdates: {...offer.isletUpdates!, updates: [{id: 'a', name: 'Travail', version: '2', size: 0}], plan: {decision: 'ask', deferrable: true, deferredUntil: 0, ...plan}}} as unknown as State}/>;
+  const row = () => button('Télécharger maintenant')!.closest('[data-slot=item]')!.textContent ?? '';
+  const view = render(page(null));
+  try {
+    assert.match(row(), /Travail/);
+    assert.equal([...document.querySelectorAll('button')].filter(b => b.textContent === 'Télécharger maintenant').length, 1);
+    view.rerender(page({version: '2026.12.16'}));
+    assert.doesNotMatch(row(), /Travail|Osixia/);
+    view.rerender(page(null, {deferredUntil: 100000}));
+    assert.match(row(), /Téléchargement prévu/);
+  } finally { view.unmount(); }
+});
+
 test('preparing a key respects the policy and requires choosing between two destinations', async () => {
   const calls: string[] = [];
   window.go = {desktop: {API: {

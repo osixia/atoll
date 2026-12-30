@@ -1,13 +1,12 @@
 import { administrationShown } from '@/lib/admin';
-import { Fragment, useEffect } from 'react';
+import { useEffect } from 'react';
 import { Bluetooth, TriangleAlert, X } from 'lucide-react';
 import { PersonMenu } from '@/components/person-menu';
 import { AccessibilityMenu } from '@/components/accessibility-card';
 import { api, type Panel, type State } from '@/bridge';
 import { HeaderBadge } from '@/components/header-badge';
 import { returningWords } from '@/components/inputs-returning';
-import { pageTitle, showArchipelago, tabOf, tabs, trail, type Tab } from '@/navigation';
-import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from '@/components/ui/breadcrumb';
+import { pageTitle, tabOf, tabs, type Tab } from '@/navigation';
 import { Button } from '@/components/ui/button';
 import { useTabPill } from '@/components/tab-pill';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -71,25 +70,4 @@ export function SiteHeader({panel, navigate, state, busy, run}: {
       <Button variant="outline" className={headerLeave} onClick={close}><X/>Fermer</Button>
     </div>
   </header>;
-}
-
-// Above the title of a page that is not a tab, the way back to it: the
-// archipelago of an islet, when there are several, before its name leads to
-// the islets, at that archipelago.
-export function PageTrail({panel, title, archipelago, navigate}: {panel: Panel; title?: string; archipelago?: {group: string; name: string}; navigate(panel: Panel): void}) {
-  const path = trail(panel);
-  if (path.length < 2) return null;
-  return <Breadcrumb>
-    <BreadcrumbList>
-      {path.map((entry, index) => <Fragment key={entry}>
-        {index > 0 && <BreadcrumbSeparator/>}
-        {archipelago && index === 1 && <><BreadcrumbItem><BreadcrumbLink asChild><button type="button" onClick={() => showArchipelago(navigate, archipelago.group)}>{archipelago.name}</button></BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator/></>}
-        <BreadcrumbItem>
-          {index === path.length - 1
-            ? <BreadcrumbPage>{pageTitle(entry) ?? title}</BreadcrumbPage>
-            : <BreadcrumbLink asChild><button type="button" onClick={() => navigate(entry)}>{pageTitle(entry) ?? title}</button></BreadcrumbLink>}
-        </BreadcrumbItem>
-      </Fragment>)}
-    </BreadcrumbList>
-  </Breadcrumb>;
 }

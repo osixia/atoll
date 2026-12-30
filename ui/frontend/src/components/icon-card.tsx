@@ -6,19 +6,18 @@ import { cn } from '@/lib/utils';
 // An icon in a gradient of the violet of the actions, once over the whole
 // drawing, from its top left to its bottom right, not over each stroke. It
 // plays its cartoon in a parent marked data-icon-motion (styles.css), not cut
-// at its own frame when it leaves it.
-export function GradientIcon({icon: Icon, className}: {icon: LucideIcon; className?: string}) {
+// at its own frame when it leaves it. With a colour, that of an islet, the
+// gradient is of it instead.
+export function GradientIcon({icon: Icon, color, className}: {icon: LucideIcon; color?: string; className?: string}) {
   const id = useId();
+  const [from, middle, to] = color
+    ? [`color-mix(in oklab, ${color} 70%, white)`, color, `color-mix(in oklab, ${color} 75%, black)`]
+    : ['var(--color-violet-400)', 'var(--primary)', 'var(--color-indigo-700)'];
   return <Icon aria-hidden="true" className={cn('osixia-atoll-motion-icon overflow-visible', className)} strokeWidth={1.5} stroke={`url(#${id})`}>
     <defs><linearGradient id={id} gradientUnits="userSpaceOnUse" x1="2" y1="2" x2="22" y2="22">
-      <stop offset="0" style={{stopColor: 'var(--color-violet-400)'}}/><stop offset=".5" style={{stopColor: 'var(--primary)'}}/><stop offset="1" style={{stopColor: 'var(--color-indigo-700)'}}/>
+      <stop offset="0" style={{stopColor: from}}/><stop offset=".5" style={{stopColor: middle}}/><stop offset="1" style={{stopColor: to}}/>
     </linearGradient></defs>
   </Icon>;
-}
-
-// A white icon on a full disc, of the same violet.
-export function GradientDisc({icon: Icon, className}: {icon: LucideIcon; className?: string}) {
-  return <span aria-hidden="true" className={cn('flex size-8 shrink-0 items-center justify-center rounded-full bg-linear-135 from-violet-400 via-primary to-indigo-700 text-white [&_svg]:size-4', className)}><Icon/></span>;
 }
 
 // A card with its title and a few words, and large in its background,

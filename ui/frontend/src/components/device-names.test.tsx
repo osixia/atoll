@@ -2,7 +2,7 @@ import '@/test/dom';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { render } from '@/test/dom';
-import { DeviceItem, KeyboardAnswer, OfferSwitch } from '@/components/device-control';
+import { DeviceItem, deviceStatus, KeyboardAnswer, OfferSwitch } from '@/components/device-control';
 import { DeviceLists } from '@/components/device-rules';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { act } from 'react';
@@ -22,6 +22,12 @@ test('the type is the title, the name announced comes under it, said as such', (
     view.rerender(<DeviceItem device={device({})} colors={{}}/>);
     assert.ok(!view.container.textContent?.includes('se présente comme'));
   } finally { view.unmount(); }
+});
+
+test('a device no islet has yet says where to choose it, unless it is a camera none may have', () => {
+  assert.equal(deviceStatus(device({})), 'Prêt, à choisir dans la barre d’un îlot');
+  assert.equal(deviceStatus(device({kind: 'camera', allowed: []})), 'Pas utilisé pour l’instant');
+  assert.equal(deviceStatus(device({attached: 'a'}), [{id: 'a', name: 'Travail'}] as Parameters<typeof deviceStatus>[1]), 'Dans Travail');
 });
 
 test('a button says the label, a rule keeps the name announced', async () => {

@@ -416,7 +416,7 @@ export function EnvironmentResourcesPage({id, state, busy, run}: {id: string; st
   const e = state.environments.find(e => e.id === id);
   if (!e || e.state === 'absent') return null;
   // Side by side: what it receives, what it uses of it.
-  return <div className="grid items-start gap-x-6 gap-y-8 lg:grid-cols-2" style={accent(e.color)}>
+  return <div className="grid items-start gap-x-10 gap-y-8 lg:grid-cols-2" style={accent(e.color)}>
     <SettingsSection bare icon={<Cpu/>} title="Attribuées" description={`La mémoire et les processeurs que ${e.name} reçoit de cet ordinateur. S’applique au prochain démarrage de ${e.name}.`}>
       <IsletAllotmentSettings id={id} state={state} busy={busy} run={run}/>
       <IsletVirtualization id={id} state={state} busy={busy} run={run}/>
@@ -601,7 +601,7 @@ export function EnvironmentPage({id, state, busy, run, navigate}: {id: string; s
   // Its backups on the left, its automatic backups and its colour on the
   // right; what needs an answer above them. Reset and removal are in the
   // menu beside its title (EnvironmentActions).
-  return <div className="grid items-start gap-x-6 gap-y-8 lg:grid-cols-2" style={accent(color)}>
+  return <div className="grid items-start gap-x-10 gap-y-8 lg:grid-cols-2" style={accent(color)}>
     {update && <SettingsGroup className="lg:col-span-2"><SettingsRow icon={update.busy ? <Spinner/> : <RefreshCw/>} title={update.message}>
       {update.retry && <Button size="sm" disabled={busy || update.busy} onClick={() => void run(() => api().RetryGuestUpdate(id))}>Réessayer</Button>}
     </SettingsRow></SettingsGroup>}
@@ -721,13 +721,16 @@ export function EnvironmentSettingsPage({id, state, busy, run, openDeviceRules}:
   // Two columns of one grid, by what matters most to the person: network,
   // devices, sharing with the other islets, then sound and screens; each
   // row as tall as its taller section, the large ones side by side, so that
-  // the titles of a row stay level.
-  return <div className="grid items-start gap-x-6 gap-y-8 lg:grid-cols-2" style={accent(color)}>
+  // the titles of a row stay level; the sound and the screens, short, share
+  // the place beside the sharing.
+  return <div className="grid items-start gap-x-10 gap-y-8 lg:grid-cols-2" style={accent(color)}>
     <NetworkCard id={id} state={state} busy={busy} run={run}/>
     <PeripheralsCard id={id} state={state} busy={busy} run={run}/>
     <IsletShareCard id={id} state={state} busy={busy} run={run}/>
-    <SoundCard id={id} state={state} busy={busy} run={run}/>
-    <ScreenSettings id={id} state={state} busy={busy} run={run}/>
+    <div className="grid min-w-0 content-start gap-8">
+      <SoundCard id={id} state={state} busy={busy} run={run}/>
+      <ScreenSettings id={id} state={state} busy={busy} run={run}/>
+    </div>
     <IsletAdvanced id={id} state={state} busy={busy} run={run} openDeviceRules={openDeviceRules}/>
   </div>;
 }

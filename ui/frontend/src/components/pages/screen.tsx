@@ -45,7 +45,7 @@ const displayLink = (state: State) => state.devices.find(d => d.bus === 'usb' &&
 export function ScreenPage({state, busy, run}: {state: State; busy: boolean; run: Run}) {
   const dock = displayLink(state);
   const canLend = !!dock?.lend && dock.lend !== 'refused';
-  return <div className="grid items-start gap-x-6 gap-y-8 lg:grid-cols-2">
+  return <div className="grid items-start gap-x-10 gap-y-8 lg:grid-cols-2">
     {dock && !lending(dock) && <Alert className="lg:col-span-2">
       <TriangleAlert aria-hidden="true"/>
       {canLend ? <>

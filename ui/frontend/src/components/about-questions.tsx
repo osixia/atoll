@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Copy, KeyRound, Lock, Monitor, PackageCheck, Send, Shield, Usb, Volume2, Wifi, type LucideIcon } from 'lucide-react';
 import type { Panel, State } from '@/bridge';
-import { GradientDisc } from '@/components/icon-card';
+import { GradientIcon } from '@/components/icon-card';
 import { tileClass } from '@/components/page-tile';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -66,20 +66,19 @@ export function AboutQuestions({state, navigate}: {state: State; navigate(panel:
         <h2 className="px-3 py-1 text-[13px] font-semibold text-muted-foreground">{g.title}</h2>
         {g.questions.map(q => <button key={q.id} type="button" aria-current={q === shown || undefined} onClick={() => setChosen(q.id)}
           className={cn('flex min-h-9.5 items-center gap-3 rounded-xl px-3 py-1.5 text-left text-sm font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 [&_svg]:size-4 [&_svg]:shrink-0',
-            q === shown ? 'bg-primary text-primary-foreground' : 'hover:bg-accent [&_svg]:text-muted-foreground')}>
+            q === shown ? 'bg-foreground/12' : 'text-foreground/80 hover:bg-accent [&_svg]:text-muted-foreground')}>
           <q.icon aria-hidden="true"/>{q.title}
         </button>)}
       </section>)}
     </nav>
     {/* Read by the screen reader once a question is chosen, not as the page
         opens. */}
-    <section aria-label="Réponse" aria-live={chosen ? 'polite' : undefined} className={cn(tileClass, 'grid content-start gap-6 self-stretch p-8')}>
-      <div className="flex items-center gap-4">
-        <GradientDisc icon={shown.icon} className="size-14 [&_svg]:size-7"/>
-        <h2 className="text-2xl font-semibold tracking-tight text-balance">{shown.title}</h2>
-      </div>
+    <section aria-label="Réponse" aria-live={chosen ? 'polite' : undefined} className={cn(tileClass, 'relative isolate grid content-start gap-6 self-stretch overflow-hidden p-8')}>
+      {/* Its icon large in the background, as on the tiles. */}
+      <span aria-hidden="true" className="pointer-events-none absolute -right-5 -bottom-6 -z-10 opacity-45"><GradientIcon icon={shown.icon} className="size-52"/></span>
+      <h2 className="text-2xl font-semibold tracking-tight text-balance">{shown.title}</h2>
       {shown.steps && <ol className="grid gap-4">{shown.steps.map((step, i) => <li key={step} className="flex gap-3.5 text-base leading-relaxed">
-        <span aria-hidden="true" className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/15 text-sm font-semibold text-primary dark:bg-primary/25 dark:text-violet-300">{i + 1}</span>
+        <span aria-hidden="true" className="flex size-7 shrink-0 items-center justify-center rounded-full bg-foreground/10 text-sm font-semibold">{i + 1}</span>
         <span className="max-w-prose">{step}</span>
       </li>)}</ol>}
       {shown.note && <p className={cn('max-w-prose leading-relaxed text-pretty', shown.steps ? 'text-sm text-muted-foreground' : 'text-base')}>{shown.note}</p>}

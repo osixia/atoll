@@ -76,7 +76,7 @@ function AskDevices({state, busy, run}: {state: State; busy: boolean; run: Run})
 // right, so that the camera does not push it down; the rules of the station
 // folded over the whole width.
 export function DevicesPage({state, busy, run, showRules = false}: {state: State; busy: boolean; run: Run; showRules?: boolean}) {
-  return <div className="grid items-start gap-x-6 gap-y-8 lg:grid-cols-2">
+  return <div className="grid items-start gap-x-10 gap-y-8 lg:grid-cols-2">
     <div className="grid min-w-0 content-start gap-8">
       <CameraSection state={state} busy={busy} run={run}/>
       <USBSection state={state} busy={busy} run={run}/>

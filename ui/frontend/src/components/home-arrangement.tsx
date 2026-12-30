@@ -200,7 +200,7 @@ export function HomeArrangement({state, groups, ids, busy, header, tile, reorder
       {canCreate && <NewGroupTarget/>}
     </div>
     <DragOverlay dropAnimation={null}>{dragged && (dragged.kind === 'environment'
-      ? <div inert aria-hidden="true" className="pointer-events-none grid h-full cursor-grabbing rounded-2xl bg-background shadow-xl">{tile(dragged.id, null)}</div>
+      ? <div inert aria-hidden="true" className="pointer-events-none grid h-full cursor-grabbing rounded-3xl bg-background shadow-xl">{tile(dragged.id, null)}</div>
       : <div inert aria-hidden="true" className="pointer-events-none grid gap-3 rounded-2xl bg-background p-3 shadow-xl ring-1 ring-border">
         {header(dragged.group, null)}
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{originalMembers(dragged.group).map(id => <div key={id}>{tile(id, null)}</div>)}</div>
@@ -236,7 +236,7 @@ function ArrangementItem({target, name, imposed, setter, disabled, showHandle, r
     </span>
   </Hint>;
   return <div ref={node => { drag.setNodeRef(node); drop.setNodeRef(node); setNode?.(node); }} data-reorder-item={target.kind === 'group' ? target.group : target.id}
-    className={cn('relative grid min-w-0 rounded-2xl', band && 'group/tile', hidden && band && 'pointer-events-none opacity-0')}>
+    className={cn('relative grid min-w-0 rounded-3xl', band && 'group/tile', hidden && band && 'pointer-events-none opacity-0')}>
     {/* A grid, not a height of 100 %: the card is stretched to the height of
         its row. WebKit kept a percentage height after the content of a card
         had shrunk, leaving one card taller than the others. */}
@@ -253,7 +253,7 @@ function GroupPlace({index, top, height}: {index: number; top: number; height: n
 function CardPlace({group, index, selected, color}: {group: string; index: number; selected: boolean; color?: string}) {
   const {setNodeRef} = useDroppable({id: keyOf({kind: 'place', group, index}), data: {kind: 'place', group, index} satisfies Place});
   return <div ref={setNodeRef} data-card-place={`${group}:${index}`} data-selected={selected || undefined}
-    className={cn('flex h-full min-w-0 items-center justify-center rounded-2xl', selected && 'border-2 border-dashed bg-primary/5 text-sm text-muted-foreground')} style={selected ? {borderColor: color} : undefined}>
+    className={cn('flex h-full min-w-0 items-center justify-center rounded-3xl', selected && 'border-2 border-dashed bg-primary/5 text-sm text-muted-foreground')} style={selected ? {borderColor: color} : undefined}>
     {selected && 'Déposer ici'}
   </div>;
 }

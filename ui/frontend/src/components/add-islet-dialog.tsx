@@ -213,7 +213,7 @@ export function AddIsletDialog({state, prominent = false, trigger}: {state: Stat
           was tried and given up: it disturbed moving the cards). */}
       {trigger ?? (prominent
         ? <Button><Plus/>Ajouter</Button>
-        : <Button variant="ghost" className="h-auto min-h-24 w-full gap-2 rounded-2xl border-2 border-dashed font-normal text-muted-foreground hover:border-primary hover:bg-primary/5 hover:text-foreground focus-visible:border-primary dark:hover:bg-primary/5"><IsletGlyph state={state} sober="add"/>Ajouter un îlot</Button>)}
+        : <Button variant="ghost" className="h-auto min-h-24 w-full gap-2 rounded-2xl border-2 border-dashed font-normal text-muted-foreground hover:border-primary hover:bg-primary/5 hover:text-foreground focus-visible:border-primary dark:hover:bg-primary/5"><IsletGlyph state={state} sober="add" gradient/>Ajouter un îlot</Button>)}
     </DialogTrigger>
     <DialogContent>
       <DialogHeader>

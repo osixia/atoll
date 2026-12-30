@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { ChevronDown, CircleUser, User, UserCog } from 'lucide-react';
+import { ChevronDown, ChevronRight, User, UserCog } from 'lucide-react';
 import { api, type Panel, type State } from '@/bridge';
 import { AdminUnlockDialog, ChooseAdminCodeDialog, codeRequiredText } from '@/components/admin';
 import { Brand } from '@/components/brand';
@@ -28,10 +28,11 @@ export function PersonDisc({state, name, className, children}: {state: State; na
 
 // The brand, at the top left of the full window, is a button whose menu,
 // drawn as that of the accessibility, is the person's: their disc and their
-// name, which show nowhere else in the header, whoever looks at the screen
-// or at its capture not reading it there; the administrator mode, one line
-// with its switch, where this computer has one, and the way to « Mon
-// espace », their code and their choices (SpacePage). The mode on, the whole button goes violet
+// name, which lead to « Mon espace », their code and their choices
+// (SpacePage), and show elsewhere only on « Cet ordinateur », not in the
+// header, whoever looks at the screen or at its capture not reading it
+// there; the administrator mode, one line with its switch, where this
+// computer has one. The mode on, the whole button goes violet
 // and says « Administrateur » (Brand), the menu telling the minutes left
 // under a code; opened from any page, the page stays, its reserved
 // settings appearing in it. The bars keep their badge, a reminder
@@ -80,9 +81,15 @@ export function PersonMenu({state, busy, run, person, navigate}: {state: State; 
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="grid w-80 gap-1 rounded-3xl border-foreground/10 bg-background p-2 shadow-2xl shadow-black/40">
-        <div className="flex min-w-0 items-center gap-3 px-3 pt-2 pb-1">
-          <PersonDisc state={state} name={person}/><span className="truncate font-semibold">{person || 'Mon compte'}</span>
-        </div>
+        <button type="button" onClick={() => { setMenu(false); navigate('space'); }}
+          className="flex min-w-0 items-center gap-3 rounded-2xl px-3 py-2.5 text-left outline-none hover:bg-foreground/6 focus-visible:ring-[3px] focus-visible:ring-ring/50">
+          <PersonDisc state={state} name={person}/>
+          <span className="grid min-w-0 flex-1">
+            <span className="truncate font-semibold">{person || 'Mon espace'}</span>
+            <span className="text-xs text-pretty text-muted-foreground">Code de déverrouillage, apparence…</span>
+          </span>
+          <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground"/>
+        </button>
         {hasAdmin && admin && <div className="flex items-start gap-3 px-3 py-2.5">
           <span aria-hidden className="flex h-5 items-center text-muted-foreground [&_svg]:size-4"><UserCog/></span>
           <label htmlFor={id} className="grid min-w-0 flex-1 gap-0.5 select-none">
@@ -93,10 +100,6 @@ export function PersonMenu({state, busy, run, person, navigate}: {state: State; 
           </label>
           <Switch id={id} className="self-center" checked={on} disabled={!!administrationRefused(admin)} onCheckedChange={change}/>
         </div>}
-        <button type="button" onClick={() => { setMenu(false); navigate('space'); }}
-          className="flex items-center gap-3 rounded-2xl px-3 py-2.5 text-left text-sm font-medium outline-none hover:bg-foreground/6 focus-visible:ring-[3px] focus-visible:ring-ring/50">
-          <span aria-hidden className="flex text-muted-foreground [&_svg]:size-4"><CircleUser/></span>Mon espace
-        </button>
       </PopoverContent>
     </Popover>
     {admin?.available && admin.protected && <AdminUnlockDialog admin={admin} open={asking} onOpenChange={setAsking} onUnlocked={() => { setAsking(false); void run(async () => {}); }}

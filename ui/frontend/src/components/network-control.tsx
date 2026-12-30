@@ -175,6 +175,10 @@ function diagnosticSteps(state: State): Step[] {
 // What the test of connectivity of the network found, shown only: it decides
 // nothing (ARCHITECTURE.md 9.4).
 export const internetDown = (state: State) => state.internet === 'limited' || state.internet === 'none' || state.internet === 'ipv6Only';
+// Joined to a network, but without Internet: what the tile of the page
+// Réseau warns of, and the page explains.
+export const joined = (state: State) => state.networks.some(n => n.active) || state.ethernet.some(e => e.connected);
+export const joinedWithoutInternet = (state: State) => joined(state) && (state.internet === 'limited' || state.internet === 'ipv6Only');
 export function internetText(state: State): string {
   switch (state.internet) {
     case 'full': return 'Accessible';
@@ -326,7 +330,8 @@ export function EthernetDevices({state, busy, run, rows = false}: {state: State;
               ? <Button size="sm" variant={changing.on ? 'default' : 'outline'} disabled><Spinner/>{changing.on ? 'Connexion…' : 'Déconnexion…'}</Button>
               : ask ? <Button size="sm" disabled={busy} onClick={() => setSetting({name: device.name, kind: ask})}>{ask === 'login' ? (device.refused ? 'Saisir l’identifiant' : 'Se connecter avec un identifiant') : 'Saisir une adresse fixe'}</Button>
               : device.connected && device.unreachable && !device.addressClosed ? <Button size="sm" variant="outline" disabled={busy} onClick={() => automatic(device.name)}>Revenir à l’automatique</Button>
-              : <Button size="sm" variant={device.connected ? 'outline' : 'default'} disabled={busy || !!changing || !device.canToggle || !device.connected && !device.carrier}
+              // Without a cable, « Débranché » says it all: no button.
+              : (device.connected || device.carrier) && <Button size="sm" variant={device.connected ? 'outline' : 'default'} disabled={busy || !!changing || !device.canToggle}
                 className={cn(!device.connected && revealedDisabled)} onClick={() => change(device.name, !device.connected)}>{device.connected ? 'Se déconnecter' : 'Se connecter'}</Button>}
             {device.canConfigure && (device.carrier || device.address || device.identity || settingRules(state)) && (!device.addressClosed || !(certified && cable?.imposed) || device.identity || settingRules(state) && !!cable) && <WiredMenu device={device} name={portName(state.ethernet, i)} busy={busy}
               policy={settingRules(state) && (device.identity || cable) ? {locked: lockedForAll(state, 'cableAccount'), in: !!cable, include: () => void run(() => api().AdoptCable(device.name)), release: () => void run(() => api().ReleaseCable(device.name)), modify: () => setCablePolicy(true)} : undefined}
@@ -934,7 +939,7 @@ export function WiFiNetworks({state, busy, run, rows = false, fold = true}: {sta
             : leaving ? <span className="flex items-center gap-1.5"><Spinner className="size-3.5"/>Déconnexion…</span>
             : connecting ? <span className="flex items-center gap-1.5"><Spinner className="size-3.5"/>Connexion…</span>
             : network.forbidden ? <>{signalGroup(network.bars).label} · {network.security === 'WEP' ? 'trop ancien pour être protégé' : `non autorisé ${setBy(state, 'networkKinds')}`}</>
-            : <>{rows && active && <span className="text-primary">Connecté · </span>}{signalGroup(network.bars).label}{!network.certificate && securityWords(network)}{network.weak && ' · peu protégé'}{network.address && ` · adresse fixe ${network.address.address}${network.addressGiven ? ' réglée par votre organisation' : ''}`}{network.imposed && ` · réglé ${setBy(state, 'wifiNetworks')}`}</>}
+            : <>{rows && active && <span className="text-violet-400">Connecté · </span>}{signalGroup(network.bars).label}{!network.certificate && securityWords(network)}{network.weak && ' · peu protégé'}{network.address && ` · adresse fixe ${network.address.address}${network.addressGiven ? ' réglée par votre organisation' : ''}`}{network.imposed && ` · réglé ${setBy(state, 'wifiNetworks')}`}</>}
         </ItemDescription>
       </ItemContent>
       <ItemActions>

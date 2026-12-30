@@ -9,7 +9,7 @@ import { SpaceSection } from '@/components/pages/protection';
 // the administrator mode too, whose rules stay in the advanced settings;
 // only fixed when the policy imposes it.
 export function SpacePage(props: {state: State; busy: boolean; run(action: () => Promise<void>): Promise<void>}) {
-  return <div className="grid items-start gap-x-6 gap-y-8 lg:grid-cols-2">
+  return <div className="grid items-start gap-x-10 gap-y-8 lg:grid-cols-2">
     <div className="grid gap-8">
       <SpaceSection {...props}/>
       <PersonalLockSection {...props}/>

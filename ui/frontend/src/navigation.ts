@@ -50,8 +50,8 @@ export function pageTitle(panel: string): string | undefined {
   return titles[panel];
 }
 
-// Opens the home page at an archipelago, once drawn: from its name in the
-// trail of a page and in the menu.
+// Opens the home page at an archipelago, once drawn: from its name on
+// the page of an islet and in the menu.
 export function showArchipelago(navigate: (panel: Panel) => void, group: string) {
   navigate('home');
   requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById(`archipelago-${group}`)?.scrollIntoView({behavior: 'smooth', block: 'start'})));

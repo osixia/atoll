@@ -5,12 +5,12 @@ import { beginMiniSwitch, enterMiniContent, setMiniFrame } from './lib/mini-swit
 import { followMiniHeight } from './lib/mini-height';
 import { fadeInWindow, fadeOutWindow, pageMotion, playPageMotion, tabsOf } from './lib/page-motion';
 import { LifeBuoy } from 'lucide-react';
-import { isIsletResourcesPanel, isletOfResources, isletResources, isIsletPanel, isIsletSettingsPanel, isletOfSettings, isletSettings, api, viewKeys, onAudio, onBlank, onShutdownAsk, onDisplay, onPointer, onEnvironments, onFiles, onNetwork, onPower, onView, applyAudioUpdate, audioUpdateFromState, type AudioUpdate, type Device, type Panel, type State, type View } from './bridge';
+import { isIsletResourcesPanel, isletOfResources, isletResources, isIsletPanel, isIsletSettingsPanel, isletOfSettings, isletSettings, api, viewOfKeys, onAudio, onBlank, onShutdownAsk, onDisplay, onPointer, onEnvironments, onFiles, onNetwork, onPower, onView, applyAudioUpdate, audioUpdateFromState, type AudioUpdate, type Device, type Panel, type State, type View } from './bridge';
 import { administrationPanels, pageTitle, titles } from './navigation';
 import { administrationShown } from './lib/admin';
 import { pageIcons } from './components/page-icons';
 import { replayLogo } from './components/osixia-atoll-logo';
-import { PageTrail, SiteHeader } from './components/site-header';
+import { SiteHeader } from './components/site-header';
 import { MiniCable, MiniWiFi } from './components/mini-network';
 import { MiniBluetooth, MiniIsletDevices } from './components/mini-devices';
 import { MiniCamera } from './components/camera-control';
@@ -263,7 +263,7 @@ export default function App() {
   // Not Windows: WebKitGTK never gives it as held with the next key.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      const target = event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey ? viewKeys[event.code] : undefined;
+      const target = viewOfKeys(event);
       if (!target) return;
       event.preventDefault();
       void api().OpenView(target).catch(() => {});
@@ -463,7 +463,7 @@ export default function App() {
   // The page of an islet, or that of its settings.
   const settingsOf = isIsletSettingsPanel(panel) ? isletOfSettings(panel) : isIsletResourcesPanel(panel) ? isletOfResources(panel) : undefined;
   const environment = state?.environments.find(e => e.id === (settingsOf ?? panel));
-  // Its archipelago in the trail, leading to it on home; none when there
+  // Its archipelago under its name, leading to it on home; none when there
   // is only one: « Mes îlots » then leads straight to the islet.
   const archipelago = state && environment && new Set(state.environments.map(e => groupOf(state, e.id))).size > 1 ? {group: groupOf(state, environment.id), name: groupName(state, groupOf(state, environment.id))} : undefined;
   // The full view takes its screen under the bar, transparent: the veil of
@@ -484,8 +484,7 @@ export default function App() {
       {state && <KeyRequiredPrompt state={state} busy={busy} run={run}/>}
       <main ref={main} className={cn('relative min-h-0 flex-1 overflow-auto px-8 pt-4 pb-10', outlinedCards)}>
        <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
-        <PageTrail panel={panel} title={environment?.name} archipelago={archipelago} navigate={navigate}/>
-        {environment && state ? <IsletPageLayout environment={environment} panel={panel} state={state} busy={busy} run={run} navigate={navigate}>
+        {environment && state ? <IsletPageLayout environment={environment} archipelago={archipelago} panel={panel} state={state} busy={busy} run={run} navigate={navigate}>
           {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
           {page}
         </IsletPageLayout> : <>

@@ -24,6 +24,17 @@ test('the tiles open their page and tell no state while all is well', () => {
   } finally { view.unmount(); }
 });
 
+test('the tile of the space gives the name of the person, when there is one', () => {
+  const page = (name: string) => <SettingsPage navigate={() => {}} state={state({personsAddable: true, persons: [{id: 'a', name, open: true}]})}/>;
+  const view = render(page('Lucie'));
+  const space = () => view.container.querySelector('button')!.textContent ?? '';
+  try {
+    assert.match(space(), /^\S*LucieCode/);
+    view.rerender(page(''));
+    assert.match(space(), /Mon espaceCode/);
+  } finally { view.unmount(); }
+});
+
 test('a tile speaks only when its page has something to do', () => {
   const battery = (change: object) => ({power: {battery: {measured: true, percentage: 8, low: true, ...change}}});
   const device = {connected: true, allowed: ['web'], kind: 'storage'};
@@ -35,8 +46,9 @@ test('a tile speaks only when its page has something to do', () => {
     ['network', {internet: 'limited', networks: []}, undefined],
     ['energy', battery({}), 'Batterie faible', 'warning'],
     ['energy', battery({onMains: true}), undefined],
-    ['devices', {devices: [device], environments}, 'Un périphérique attend', 'warning'],
-    ['devices', {devices: [device]}, undefined],
+    // The islet of a device is chosen in the bar, not on the page.
+    ['devices', {devices: [device], environments}, undefined],
+    ['devices', {devices: [{connected: true, allowed: [], lend: 'waiting'}]}, 'Un périphérique attend', 'warning'],
     ['devices', {devices: [{connected: true, allowed: [], waiting: true}]}, 'Un clavier attend', 'warning'],
     ['updates', {}, undefined],
     ['updates', {systemUpdate: {version: '2026.12.16'}}, '1 mise à jour disponible', 'info'],

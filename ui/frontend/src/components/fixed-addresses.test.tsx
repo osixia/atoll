@@ -35,6 +35,17 @@ test('a port without address offers to enter one, unless it is forbidden', () =>
   } finally { view.unmount(); }
 });
 
+test('an unplugged port offers no connection, but keeps its other settings', () => {
+  const panel = (more: object) => <TooltipProvider><EthernetDevices rows state={state({ethernet: [{...port, noAddress: false, ...more}]})} busy={false} run={run}/></TooltipProvider>;
+  const view = render(panel({carrier: false, status: 'Débranché', address}));
+  try {
+    assert.ok(!button('Se connecter') && text().includes('Débranché'));
+    assert.equal(document.querySelectorAll('button').length, 1);
+    view.rerender(panel({carrier: true}));
+    assert.ok(button('Se connecter') && !button('Se connecter')!.disabled);
+  } finally { view.unmount(); }
+});
+
 test('a Wi-Fi says whose its fixed address is', () => {
   window.go = {desktop: {API: {RefreshWiFi: async () => {}} as unknown as ReturnType<typeof api>}};
   const panel = (more: object) => <TooltipProvider><WiFiNetworks rows state={state({networks: [{...wifi, ...more}]})} busy={false} run={run}/></TooltipProvider>;

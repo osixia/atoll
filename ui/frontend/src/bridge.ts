@@ -306,7 +306,11 @@ export const sameMode = (a: DisplayMode, b: DisplayMode) => a.width === b.width 
 // The views Alt and 1, 2 or 3 go to, in the page of Osixia Atoll only:
 // « Afficher », the Control centre, the full window (API.OpenView).
 export type KeyView = 'environment' | 'control' | 'full';
-export const viewKeys: Record<string, KeyView> = {Digit1: 'environment', Digit2: 'control', Digit3: 'full'};
+// The digits of the row or of the keypad; with Shift too, which gives the
+// digits of the row in AZERTY.
+const viewKeys: Record<string, KeyView> = {Digit1: 'environment', Digit2: 'control', Digit3: 'full', Numpad1: 'environment', Numpad2: 'control', Numpad3: 'full'};
+export const viewOfKeys = (event: Pick<KeyboardEvent, 'altKey' | 'ctrlKey' | 'metaKey' | 'code'>): KeyView | undefined =>
+  event.altKey && !event.ctrlKey && !event.metaKey ? viewKeys[event.code] : undefined;
 export const keyboardLimits = {minDelay: 150, maxDelay: 2000, minRate: 5, maxRate: 60};
 // The speeds of the screen reader (preferences.MinVoiceSpeed…), in percent.
 export const voiceSpeedLimits = {min: 80, max: 200, step: 10};

@@ -10,11 +10,13 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { useEffect, useState } from 'react';
 import { api, type State } from '@/bridge';
 import { SettingsRow, SettingsSection } from '@/components/settings-group';
+import { EnvironmentIcon } from '@/components/environment-label';
 import { StuckNotice } from '@/components/environment-controls';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { listWords } from '@/lib/environments';
 import { readyText, RestartButton } from '@/components/restart-update';
+import { cn } from '@/lib/utils';
 import { size } from '@/components/add-islet-dialog';
 
 type Run = (action: () => Promise<void>, options?: {free?: boolean}) => Promise<void>;
@@ -85,6 +87,10 @@ export function PendingUpdates({state, busy, run, detail = false}: Props & {deta
   const schedule = scheduled > 0 && (updates?.reminder
     ? <strong role="status">Le report prend fin le {dateTime(scheduled)}. Le téléchargement reprendra automatiquement.</strong>
     : `${plan?.decision === 'deferred' ? 'Téléchargement reporté au' : 'Téléchargement prévu le'} ${dateTime(scheduled)}.`);
+  // A single row to download carries the choice; else it has its own, on the
+  // right as every button.
+  const inline = detail && !schedule && offered !== !!available.length;
+  const only = available.length === 1 ? state.environments.find(e => e.id === available[0].id) : undefined;
   return <SettingsSection>
     {system?.error && <SettingsRow description={system.error}>
       <Button disabled={disabled} onClick={() => void run(() => retryDownload ? api().DownloadUpdatesNow() : api().CheckIsletUpdates())}>Réessayer</Button>
@@ -104,15 +110,15 @@ export function PendingUpdates({state, busy, run, detail = false}: Props & {deta
     </SettingsRow>}
     {system?.left && !system.version && !system.returning && !system.downloading && <SettingsRow icon={<Monitor/>} title={`Osixia Atoll, version ${system.left}`}
       description="Cette mise à jour a été laissée de côté sur cet ordinateur. La suivante s’installera normalement."/>}
-    {detail && offered && <SettingsRow icon={<Monitor/>} title="Osixia Atoll" description={`Version ${system.version}${system.usb ? ' · Depuis une clé USB' : ''}`}/>}
-    {detail && !!available.length && <SettingsRow icon={<Boxes/>} title={listWords(names)} description={count(available.length) + volume}/>}
+    {detail && offered && <SettingsRow icon={<Monitor/>} title="Osixia Atoll" description={`Version ${system.version}${system.usb ? ' · Depuis une clé USB' : ''}`}>{inline && buttons}</SettingsRow>}
+    {detail && !!available.length && <SettingsRow icon={only ? <EnvironmentIcon environment={only}/> : <Boxes/>} title={listWords(names)} description={count(available.length) + volume}>{inline && buttons}</SettingsRow>}
     {!detail && !!total && !downloading && <SettingsRow icon={offered ? <Monitor/> : <Boxes/>}
       title={`${count(total)} ${total === 1 ? 'disponible' : 'disponibles'}`}
       description={offered ? listWords(['Osixia Atoll', ...names]) : listWords(names) + volume}>{buttons}</SettingsRow>}
     {system?.downloading && <SettingsRow role="status" icon={<Spinner/>} title="Préparation de la mise à jour d’Osixia Atoll…"
       description={transferStatus(system)}/>}
     {updates?.downloading && <SettingsRow role="status" icon={<Spinner/>} title={`Téléchargement de ${nameOf(updates.downloading)}…`}/>}
-    {choice && (detail || schedule) && <SettingsRow icon={schedule ? <Clock/> : undefined} description={schedule}>{detail && buttons}</SettingsRow>}
+    {choice && (detail && !inline || schedule) && <SettingsRow className={cn(!schedule && 'justify-end')} icon={schedule ? <Clock/> : undefined} description={schedule}>{detail && buttons}</SettingsRow>}
     {used.map(u => {
       const environment = state.environments.find(e => e.id === u.id);
       // Its update empties it, as a reset: refused with it, unless imposed.

@@ -34,8 +34,9 @@ export function MiniEnergy({state, busy, run}: {state: State; busy: boolean; run
           {state.power.degraded && state.power.activeProfile === 'performance' && <p className="text-sm text-muted-foreground">Les performances sont momentanément limitées.</p>}
           {profileDescription(state.power.activeProfile) && <p className="text-center text-sm text-muted-foreground">{profileDescription(state.power.activeProfile)}</p>}
         </SettingsRow>
-        <BatteryOptimization state={state} busy={busy} run={run} compact/>
       </SettingsGroup>
+      {/* Apart from the profile, as on the energy page. */}
+      <SettingsGroup className="mt-1 empty:hidden"><BatteryOptimization state={state} busy={busy} run={run} compact/></SettingsGroup>
     </section>}
   </MiniView>;
 }

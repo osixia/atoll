@@ -10,20 +10,19 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 // hairline between the rows. A row says what it is on the left, with its
 // sentence of help, and holds its control on the right.
 
-// A titled group, its icon before its title, which says at once what it is
-// about; action sits at the right of its title, such as the switch of the
-// whole section, last, in line with those of the rows below; description
-// under the title. bare lays out its own groups
+// A titled group, its icon before its title, in violet or in the colour of
+// the islet of the page, which says at once what it is about; action sits at the right of its title, such as the switch of the
+// whole section, last, in line with those of the rows below; description under the title. bare lays out its own groups
 // and labels (SettingsLabel) instead of a single group.
 export function SettingsSection({icon, title, action, description, bare = false, className, children}: {
   icon?: ReactNode; title?: ReactNode; action?: ReactNode; description?: ReactNode; bare?: boolean; className?: string; children: ReactNode;
 }) {
-  return <section className={cn('grid min-w-0 content-start gap-3', className)}>
+  return <section className={cn('grid min-w-0 content-start gap-2', className)}>
     {(title || action) && <div className="flex min-h-8 items-center justify-between gap-2 pr-4 pl-1">
-      {title && <h2 className="flex items-center gap-2.5 text-lg font-semibold tracking-tight [&_svg]:size-5 [&_svg]:text-muted-foreground">{icon}{title}</h2>}
+      {title && <h2 className="flex items-center gap-2.5 text-xl font-semibold tracking-tight [&_svg]:size-5 [&_svg:not([class*='text-'])]:text-primary">{icon}{title}</h2>}
       {action}
     </div>}
-    {description && <p className="-mt-1 px-1 text-sm text-muted-foreground">{description}</p>}
+    {description && <p className="-mt-1 mb-1 px-1 text-sm text-muted-foreground">{description}</p>}
     {bare ? children : <SettingsGroup>{children}</SettingsGroup>}
   </section>;
 }

@@ -15,7 +15,7 @@ type Props = {state: State; busy: boolean; run: Run; onEditing(editing: boolean)
 // then the devices to choose from; the advanced settings below, folded.
 export function SoundPage(props: Props) {
   const {state, busy, run} = props;
-  return <div className="grid items-start gap-x-6 gap-y-8 lg:grid-cols-2">
+  return <div className="grid items-start gap-x-10 gap-y-8 lg:grid-cols-2">
     <AudioSection kind="output" {...props}/>
     <AudioSection kind="input" {...props}/>
     <AdvancedSection className="lg:col-span-2">

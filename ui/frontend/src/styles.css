@@ -120,6 +120,7 @@
    pills outlined, and the waves fainter behind the texts. Only colours:
    the layout and the sizes stay. */
 [data-contrast="high"] {
+  --tile-edge: var(--border);
   --muted-foreground: oklch(0.38 0 0);
   --border: oklch(0.5 0 0);
   --input: oklch(0.45 0 0);
@@ -533,8 +534,8 @@ html[data-waves-out] [data-rest-wave] .wave-layer { translate: 0 100%; transitio
 /* The colours of the Osixia logo, a gradient from yellow to red: a
    signature only, never a state nor an action, its two ends being those of
    warning and destructive. Its places: the phrase of the welcome, the
-   round of « Bonjour » with one person, the palm of home before the first
-   islet and that of its title once there are islets, the icons of the
+   round of « Bonjour » with one person, the palm of home that
+   adds an islet, the first or another, the icons of the
    cards of the start; with several people, each has one of its colours
    with the violet of Atoll (vault-page). */
 :root { --osixia-yellow: #f8c238; --osixia-amber: #f19b37; --osixia-orange: #ed7a33; --osixia-coral: #e8542f; --osixia-red: #e30d29; }

@@ -1,7 +1,7 @@
 import { render } from '@/test/dom';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CardDecor, cardSurface, skyOf } from '@/components/card-decor';
+import { CardDecor, CardIcon, cardSurface, skyOf } from '@/components/card-decor';
 import type { EnvironmentStatus, HomeCards } from '@/bridge';
 
 const color = '#2563eb';
@@ -19,6 +19,8 @@ test('only Atoll draws a scene, both looks keep the islet colour when open', () 
     assert.equal(view.container.childElementCount, 0);
     assert.equal(cardSurface('sober', color, false).backgroundImage, 'none');
     assert.equal(cardSurface('sober', color, true).borderColor, color);
+    view.rerender(<CardIcon environment={{id: 'internet', color, icon: ''}}/>);
+    assert.ok(view.container.innerHTML.includes(color));
   } finally { view.unmount(); }
 });
 

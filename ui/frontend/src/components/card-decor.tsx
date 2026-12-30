@@ -1,5 +1,8 @@
 import type { EnvironmentStatus, HomeCards } from '@/bridge';
 import { accent } from '@/lib/colors';
+import { environmentIcon } from '@/lib/environment-icons';
+import { cn } from '@/lib/utils';
+import { GradientIcon } from '@/components/icon-card';
 import { Islet, type Sky } from '@/components/islet';
 
 // The sky of an islet on its card: the sun while it opens or is open,
@@ -13,22 +16,35 @@ export function skyOf(e: EnvironmentStatus, opening = false): Sky {
   return e.state === 'off' ? 'night' : 'none';
 }
 
-// The preview and the home page use the same surface. Keep the colour
-// strongest under the island, away from the words and controls.
+// The preview and the home page use the same surface: the light layer of the
+// tiles of « Cet ordinateur » (tileClass), set here as a style since the page
+// restyles its cards (outlinedCards). The colour of the islet is in its glow
+// under the island, away from the words and controls, and in its edge when
+// outlined; otherwise only the high contrast draws one (--tile-edge).
 export function cardSurface(look: HomeCards | undefined, color: string, outlined: boolean) {
-  const sober = look === 'sober';
   return {
     ...accent(color),
-    backgroundColor: sober ? 'var(--card)' : 'color-mix(in oklab, var(--environment) 7%, var(--card))',
-    backgroundImage: sober ? 'none' : 'radial-gradient(ellipse 13rem 9rem at 90% 100%, color-mix(in oklab, var(--environment) 23%, transparent), transparent)',
-    borderColor: outlined ? color : sober ? 'var(--border)' : 'transparent',
+    backgroundColor: 'color-mix(in oklab, var(--foreground) 4.5%, transparent)',
+    backgroundImage: look === 'sober' ? 'none' : 'radial-gradient(ellipse 13rem 9rem at 90% 100%, color-mix(in oklab, var(--environment) 23%, transparent), transparent)',
+    // Under the edge too: the glow would repeat there.
+    backgroundOrigin: 'border-box',
+    borderColor: outlined ? color : 'var(--tile-edge, transparent)',
   };
+}
+
+// Sober: the icon of the islet, large at the bottom right, a little cut by
+// the edge, as on the tiles of « Cet ordinateur », in its colour; fainter
+// under a question of the card, which may run over it.
+export function CardIcon({environment, faint}: {environment: Pick<EnvironmentStatus, 'id' | 'color' | 'icon'>; faint?: boolean}) {
+  return <span aria-hidden="true" className={cn('pointer-events-none absolute -right-3 -bottom-4 -z-10', faint ? 'opacity-25' : 'opacity-60')}>
+    <GradientIcon icon={environmentIcon(environment.id, environment.icon)} color={environment.color || undefined} className="size-28"/>
+  </span>;
 }
 
 // What a card of the home page shows behind its content, as the
 // personalization chooses: Atoll, the islet of its environment moving under
 // its sky, at the bottom right, its front wavelets at the edge of the card;
-// Sober, nothing.
+// Sober, no scene, its icon alone (CardIcon).
 export function CardDecor({look, color, phase, sky, still}: {look?: HomeCards; color: string; phase: number; sky: Sky; still?: boolean}) {
   if (look === 'sober') return null;
   // A layer over the whole card holds the width the ship crosses (cqw), so

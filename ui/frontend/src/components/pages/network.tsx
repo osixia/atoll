@@ -3,7 +3,7 @@ import { api, type State } from '@/bridge';
 import { lockedForAll, setBy } from '@/lib/organization';
 import { settingsUnreadText, settingsUnreadTitle } from '@/components/about';
 import { PolicyLimitRow, PolicyRules, ForbidLock, settingRules } from '@/components/admin-rules';
-import { EthernetDevices, OtherWiFiButton, PortalNotice, secureSummary, toneText, WiFiNetworks, wifiSearching } from '@/components/network-control';
+import { EthernetDevices, internetText, joinedWithoutInternet, OtherWiFiButton, PortalNotice, secureSummary, toneText, WiFiNetworks, wifiSearching } from '@/components/network-control';
 import { NetworkCertificateSection } from '@/components/network-certificate';
 import { RefreshButton } from '@/components/refresh-button';
 import { SettingsGroup, SettingsLabel, SettingsRow, SettingsSection } from '@/components/settings-group';
@@ -18,8 +18,11 @@ type Run = (action: () => Promise<void>) => Promise<void>;
 // islet choosing its use in a row. A sign-in page asked for by the cable
 // above everything.
 export function NetworkPage({state, busy, run}: {state: State; busy: boolean; run: Run}) {
-  return <div className="grid items-start gap-x-6 gap-y-8 lg:grid-cols-2">
+  return <div className="grid items-start gap-x-10 gap-y-8 lg:grid-cols-2">
     <div className="empty:hidden lg:col-span-2"><PortalNotice state={state} busy={busy} run={run} listed/></div>
+    {joinedWithoutInternet(state) && <SettingsGroup className="lg:col-span-2">
+      <SettingsRow role="status" title={<span className="text-warning">Pas d’Internet</span>} description={internetText(state)}/>
+    </SettingsGroup>}
     {state.vpn?.settingsUnread && <SettingsGroup className="lg:col-span-2">
       <SettingsRow role="status" title={<span className="text-destructive">{settingsUnreadTitle}</span>} description={settingsUnreadText(state)}/>
     </SettingsGroup>}
@@ -44,9 +47,9 @@ function AdminSection({state, busy, run}: {state: State; busy: boolean; run: Run
   const wifi = state.wifiRadio.present;
   const relayed = state.ethernet.some(e => e.relayed || e.usb) || !!imposed?.relayedCardsOff;
   const vpn = !!state.vpn?.available;
-  return <SettingsSection icon={<UserCog/>} title="Administration" className="lg:col-span-2"
+  return <SettingsSection bare icon={<UserCog/>} title="Administration" className="lg:col-span-2"
     description="Ce que cet ordinateur permet aux personnes qui l’utilisent. Un réseau entre dans les réglages de l’organisation depuis son propre menu.">
-    <div className="grid items-start gap-x-6 gap-y-6 lg:grid-cols-2">
+    <div className="grid items-start gap-x-10 gap-y-6 lg:grid-cols-2">
       {wifi && <div className="grid min-w-0 content-start gap-6">
         <PolicyRules state={state} busy={busy} run={run} title="Wi-Fi" rules={[
           {rule: 'openWifi', title: 'Autoriser les Wi-Fi sans mot de passe', description: 'Ceux des gares ou des cafés, où d’autres peuvent lire ce qui passe.', forbidden: !!imposed?.openWifiOff},

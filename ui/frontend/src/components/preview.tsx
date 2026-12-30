@@ -82,7 +82,7 @@ function FullWindowDecor() {
     <main className="relative mx-auto grid w-full max-w-5xl flex-1 content-start gap-6 px-10 pt-24 opacity-60">
       <Skeleton className="h-8 w-48"/>
       <div className="grid grid-cols-3 gap-5">
-        {[0, 1, 2].map(i => <Skeleton key={i} className="h-44 rounded-2xl"/>)}
+        {[0, 1, 2].map(i => <Skeleton key={i} className="h-44 rounded-3xl"/>)}
       </div>
     </main>
   </Veil>;

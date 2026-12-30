@@ -15,10 +15,11 @@ test('the name of the person shows only in the menu of the brand', async () => {
     admin: {available: true, protected: true, open: false, until: 0, retryAfter: 0}, devices: [], environments: [], environmentColors: {},
     personsAddable: true, persons: [{id: '5f0c1a2b3d4e6f70', name, open: true, admitted: true}], ...more,
   }) as unknown as State;
-  const header = (s: State) => <TooltipProvider><SiteHeader panel="home" navigate={() => {}} state={s} busy={false} run={action => action()}/></TooltipProvider>;
+  const opened: string[] = [];
+  const header = (s: State) => <TooltipProvider><SiteHeader panel="home" navigate={panel => { opened.push(panel); }} state={s} busy={false} run={action => action()}/></TooltipProvider>;
   const trigger = () => document.querySelector<HTMLButtonElement>('[data-slot="popover-trigger"][aria-label^="Osixia Atoll"]')!;
   const text = () => document.body.textContent ?? '';
-  for (const [name, shown] of [['', 'Mon compte'], ['Lucie', 'Lucie']]) {
+  for (const [name, shown] of [['', 'Mon espace'], ['Lucie', 'Lucie']]) {
     const view = render(header(state(name)));
     try {
       assert.ok(!text().includes(shown));
@@ -26,6 +27,12 @@ test('the name of the person shows only in the menu of the brand', async () => {
       await act(async () => trigger().click());
       assert.ok(text().includes(shown));
       assert.match(text(), /Mode administrateur/);
+      // The person, as a whole, leads to « Mon espace », and closes the menu.
+      const space = [...document.querySelectorAll('button')].filter(b => b.textContent?.includes(shown));
+      assert.equal(space.length, 1);
+      await act(async () => space[0].click());
+      assert.equal(opened.pop(), 'space');
+      assert.ok(!text().includes(shown));
     } finally { view.unmount(); }
   }
   const open = render(header(state('Lucie', {admin: {available: true, protected: false, open: true} as State['admin'], adminShown: true})));

@@ -51,7 +51,7 @@ export const administrationTabs: PageTab[] = [
 export function AdministrationTab({panel, state, busy, run}: {
   panel: Panel; state: State; busy: boolean; run: Run;
 }) {
-  const columns = (left: React.ReactNode, right: React.ReactNode) => <div className="grid items-start gap-x-6 gap-y-8 lg:grid-cols-2">
+  const columns = (left: React.ReactNode, right: React.ReactNode) => <div className="grid items-start gap-x-10 gap-y-8 lg:grid-cols-2">
     <div className="grid min-w-0 content-start gap-8">{left}</div>
     <div className="grid min-w-0 content-start gap-8">{right}</div>
   </div>;
@@ -64,6 +64,7 @@ export function AdministrationTab({panel, state, busy, run}: {
         <SupportSection state={state} busy={busy} run={run}/>
         <OrganizationFileSection state={state} busy={busy} run={run}/>
       </>)}
+    {panel === 'computer' && <p className="-mb-2 text-sm text-muted-foreground">Ces réglages valent pour toutes les personnes qui utilisent cet ordinateur.</p>}
     {panel === 'computer' && columns(<>
       <ComputerNameSection state={state} busy={busy} run={run}/>
       <InventoryNumberSection state={state} busy={busy} run={run}/>
@@ -200,11 +201,11 @@ export function UpdateDelaysSection({state, busy, run}: {state: State; busy: boo
   if (!rules) return null;
   const row = (rule: UpdateRule, title: string, description: string, choices: number[], label: (value: number) => string) => <SettingsRow title={title} htmlFor={`delay-${rule}`} description={lockedDescription(state, updateRuleKeys[rule], description)}>
     <Select value={String(rules[rule])} disabled={busy || lockedForAll(state, updateRuleKeys[rule])} onValueChange={value => void run(() => api().SetComputerUpdateRule(rule, Number(value)))}>
-      <SelectTrigger id={`delay-${rule}`} className="w-36"><SelectValue/></SelectTrigger>
+      <SelectTrigger id={`delay-${rule}`} className="w-44"><SelectValue/></SelectTrigger>
       <SelectContent>{choices.map(d => <SelectItem key={d} value={String(d)}>{label(d)}</SelectItem>)}</SelectContent>
     </Select>
   </SettingsRow>;
-  return <SettingsSection icon={<RefreshCw/>} title="Mises à jour" description="Ces règles s’appliquent à toutes les personnes qui utilisent cet ordinateur.">
+  return <SettingsSection icon={<RefreshCw/>} title="Mises à jour">
     {row('checkHours', 'Rechercher les mises à jour', state.systemUpdate ? 'Pour Osixia Atoll et les îlots.' : 'Pour les îlots de cet ordinateur.', rules.checkHoursChoices ?? [], value => value === 1 ? 'Toutes les heures' : `Toutes les ${value} h`)}
     {rules.bootMinutesChoices && row('bootMinutes', 'Retour à la version précédente',
       'Si cet ordinateur ne démarre pas après une mise à jour, il revient à la version précédente après ce délai.',
@@ -267,7 +268,7 @@ function BatterySection({state, busy, run}: {state: State; busy: boolean; run: R
       <SelectContent>{choices.map(d => <SelectItem key={d} value={String(d)}>{d} %</SelectItem>)}</SelectContent>
     </Select>
   </SettingsRow>;
-  return <SettingsSection icon={<BatteryWarning/>} title="Batterie" description="Ces règles s’appliquent à toutes les personnes qui utilisent cet ordinateur.">
+  return <SettingsSection icon={<BatteryWarning/>} title="Batterie">
     {row('batteryWarning', 'Batterie faible', 'À cette charge, une fenêtre demande une fois de brancher l’ordinateur.', rules.warning, rules.warningChoices.filter(d => d > rules.shutdown))}
     {row('batteryShutdown', 'Extinction automatique', 'À cette charge, l’ordinateur ferme les îlots et s’éteint, une minute après avoir prévenu.', rules.shutdown, rules.shutdownChoices.filter(d => d < rules.warning))}
   </SettingsSection>;
@@ -279,7 +280,7 @@ function BatterySection({state, busy, run}: {state: State; busy: boolean; run: R
 function MemorySection({state, busy, run}: {state: State; busy: boolean; run: Run}) {
   const reserve = state.memoryReserve;
   if (!reserve) return null;
-  return <SettingsSection icon={<MemoryStick/>} title="Mémoire" description="Ces règles s’appliquent à toutes les personnes qui utilisent cet ordinateur.">
+  return <SettingsSection icon={<MemoryStick/>} title="Mémoire">
     <SettingsRow title="Mémoire gardée pour cet ordinateur" htmlFor="memory-reserve" description={lockedDescription(state, 'memoryReserve', 'Pour qu’il reste fluide ; le reste va aux îlots.')}>
       <Select value={String(reserve.gib)} disabled={busy || lockedForAll(state, 'memoryReserve')} onValueChange={value => void run(() => api().SetComputerMemoryReserve(Number(value)))}>
         <SelectTrigger id="memory-reserve" className="w-36"><SelectValue/></SelectTrigger>

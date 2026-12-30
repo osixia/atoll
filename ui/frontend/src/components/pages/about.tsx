@@ -14,8 +14,8 @@ import { cn } from '@/lib/utils';
 type Run = (action: () => Promise<void>, options?: {free?: boolean}) => Promise<void>;
 
 // The page « À propos », in tiles as « Cet ordinateur »: whether things go
-// well, on the right, where « Mon espace » is on the left of that page, what a help desk asks and whom to call, at once; the frequent
-// questions, answered here, without network, the keyboard shortcuts, the
+// well, on the right, where « Mon espace » is on the left of that page, what a help desk asks and whom to call, at once; the keyboard
+// shortcuts, the frequent questions, answered here, without network, the
 // organisation and the details in pages of their own. Nothing is copied: the clipboard of
 // this computer reaches no islet.
 export function AboutPage({state, busy, run, navigate}: {state: State; busy: boolean; run: Run; navigate(panel: Panel): void}) {
@@ -24,8 +24,8 @@ export function AboutPage({state, busy, run, navigate}: {state: State; busy: boo
   const assistance = !!state.organization?.support || canAskAssistance(state);
   return <div className={tileGrid}>
     <StateBanner state={state} report={report} failed={failed} busy={busy} run={run} navigate={navigate} className="sm:row-span-2 lg:col-start-4 lg:row-start-1"/>
-    <Tile panel="questions" icon={pageIcons.questions} navigate={navigate} className={organization ? undefined : 'lg:col-span-2'}>Fichiers, clés USB, Wi-Fi…</Tile>
     <Tile panel="shortcuts" icon={pageIcons.shortcuts} navigate={navigate}>Les touches d’Osixia Atoll et du lecteur d’écran</Tile>
+    <Tile panel="questions" icon={pageIcons.questions} navigate={navigate} className={organization ? undefined : 'lg:col-span-2'}>Fichiers, clés USB, Wi-Fi…</Tile>
     {organization && <Tile panel="exchanges" icon={pageIcons.exchanges} notice={organizationNotice(state)} navigate={navigate}>Les échanges avec elle et ce qu’elle voit</Tile>}
     <div className={cn('sm:col-span-2', !assistance && 'lg:col-span-3')}><ComputerFacts state={state} report={report}/></div>
     {assistance && <section aria-label="Votre assistance" className={cn(tileClass, 'grid content-start gap-4')}>
@@ -40,7 +40,7 @@ export function AboutPage({state, busy, run, navigate}: {state: State; busy: boo
 // what it sees of this computer.
 export function ExchangesPage({state, busy, run}: {state: State; busy: boolean; run: Run}) {
   if (!state.organizationLink && state.organizationSees !== 'state') return <p className="text-sm text-muted-foreground">Aucune organisation ne gère cet ordinateur.</p>;
-  return <div className="grid items-start gap-x-6 gap-y-8 lg:grid-cols-2">
+  return <div className="grid items-start gap-x-10 gap-y-8 lg:grid-cols-2">
     <OrganizationLinkSection state={state} busy={busy} run={run}/>
     <OrganizationVisibility state={state}/>
   </div>;
