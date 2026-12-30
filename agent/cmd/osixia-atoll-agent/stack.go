@@ -25,8 +25,9 @@ import (
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 )
 
-// readyTime bounds how long a VM taking a function has to answer before the
-// change goes back: a start from its image takes a few seconds.
+// readyTime bounds how long a VM taking a function has to answer before it
+// counts as failing (holders.Failing), only a trial then going back: a start
+// from its image takes a few seconds.
 const readyTime = 60 * time.Second
 
 // running is a system VM that osixia-atoll-agent runs, until stop.
@@ -202,17 +203,6 @@ func wait(ctx context.Context, ready func() bool) error {
 	return nil
 }
 
-// late is what a VM not ready in time (err) makes of the change: on our ISO,
-// holders.Failing, the VM keeping its function and starting again without
-// end, the computer never taking it (ARCHITECTURE.md 11.6.5, « VM qui
-// échoue »); in an added session, nil: the function goes back.
-func (s *stack) late(err error) error {
-	if !s.iso {
-		return nil
-	}
-	return &holders.Failing{Err: err}
-}
-
 // Apply gives f to the holder to.
 func (s *stack) Apply(ctx context.Context, f holders.Function, to holders.Holder) error {
 	s.mu.Lock()
@@ -294,7 +284,8 @@ func (s *stack) Network() *netvm.Manager { return s.now.network.Load() }
 
 // networkToVM gives the cards to the network VM, behind the firewall VM and
 // the VPN VM; the computer itself goes behind the firewall VM, as at a start
-// with it (ARCHITECTURE.md 11.6.3).
+// with it (ARCHITECTURE.md 11.6.3). A VM that does not answer in time keeps
+// them, starting again without end (holders.Failing).
 func (s *stack) networkToVM(ctx context.Context) error {
 	if s.network != nil {
 		select {
@@ -350,12 +341,10 @@ func (s *stack) networkToVM(ctx context.Context) error {
 		return fw.Links(ctx)
 	})
 	if err == nil {
-		if err = wait(ctx, m.Running); err != nil {
-			if failing := s.late(err); failing != nil {
-				s.network = r
-				log.Print("holders: the network VM does not answer: it keeps the cards and starts again")
-				return failing
-			}
+		if err := wait(ctx, m.Running); err != nil {
+			s.network = r
+			log.Print("holders: the network VM does not answer: it keeps the cards and starts again")
+			return &holders.Failing{Err: err}
 		}
 	}
 	if err != nil {
@@ -504,7 +493,8 @@ func (s *stack) usbToComputer(ctx context.Context) error {
 
 // bluetoothToVM gives the adapter the USB VM holds to the Bluetooth VM,
 // BlueZ of the computer no longer driving it. The devices paired by the
-// computer are to pair again in the VM, which keeps its own keys.
+// computer are to pair again in the VM, which keeps its own keys. A VM that
+// does not answer in time keeps it, as the network VM its cards.
 func (s *stack) bluetoothToVM(ctx context.Context) error {
 	if s.bt != nil {
 		select {
@@ -548,17 +538,9 @@ func (s *stack) bluetoothToVM(ctx context.Context) error {
 	// Turned off, or without an adapter, it does not run: nothing to wait
 	// for.
 	if err := wait(ctx, func() bool { st := bt.State(); return !st.Enabled || !st.Adapter || st.Ready }); err != nil {
-		if failing := s.late(err); failing != nil {
-			s.bt = r
-			log.Print("holders: the Bluetooth VM does not answer: it keeps the Bluetooth and starts again")
-			return failing
-		}
-		usb.SetBluetoothVM(nil)
-		r.end()
-		if s.onBluetooth != nil {
-			s.onBluetooth(nil)
-		}
-		return err
+		s.bt = r
+		log.Print("holders: the Bluetooth VM does not answer: it keeps the Bluetooth and starts again")
+		return &holders.Failing{Err: err}
 	}
 	s.bt = r
 	log.Print("holders: the Bluetooth VM holds the Bluetooth")
