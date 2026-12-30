@@ -122,7 +122,7 @@ type Returning struct {
 // State is what the bars show: the host states and those of the environment
 // shown on the screen.
 type State struct {
-	// Wake is set only on a wake of the backgrounds (Server.wake), which
+	// Wake is set only on a wake of the backgrounds (Server.Wake), which
 	// carries nothing else.
 	Wake bool `json:"wake,omitempty"`
 	// OpenTarget and OpenOutput identify the visible compact view only.
@@ -279,6 +279,9 @@ type Server struct {
 	// OnOpen receives the validated requests with the screen of the bar and,
 	// for the files, the islet whose send to show; it must not block.
 	OnOpen func(target, output, source string)
+	// OnWake, when set, is told each wake sent to the bars, for a window
+	// of this process whose waves drift with theirs; it must not block.
+	OnWake func()
 
 	mu    sync.Mutex
 	conns map[*net.UnixConn]*json.Encoder
@@ -354,7 +357,7 @@ func (s *Server) serve(ctx context.Context, c *net.UnixConn) {
 				log.Printf("bar: invalid wake")
 				return
 			}
-			s.wake()
+			s.Wake()
 			continue
 		}
 		if !Targets[r.Open] {
@@ -385,16 +388,23 @@ func (s *Server) Publish(state State) {
 	}
 }
 
-// wake tells every bar that the backgrounds wake, at most every wakeEvery;
-// only the backgrounds without islet on their screen do (BarApp.woken).
-func (s *Server) wake() {
+// Wake tells every bar that the backgrounds wake, at most every wakeEvery;
+// only the backgrounds without islet on their screen do, and the veils of
+// the start (BarApp.woken). Without a bar, no one to drift with.
+func (s *Server) Wake() {
+	if s.wakeBars() && s.OnWake != nil {
+		s.OnWake()
+	}
+}
+
+func (s *Server) wakeBars() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if now := time.Now(); now.Sub(s.wokeAt) < wakeEvery {
-		return
-	} else {
-		s.wokeAt = now
+	now := time.Now()
+	if len(s.conns) == 0 || now.Sub(s.wokeAt) < wakeEvery {
+		return false
 	}
+	s.wokeAt = now
 	for c, enc := range s.conns {
 		_ = c.SetWriteDeadline(time.Now().Add(writeTimeout))
 		if enc.Encode(struct {
@@ -403,6 +413,7 @@ func (s *Server) wake() {
 			c.Close()
 		}
 	}
+	return true
 }
 
 // send writes the state to a bar, without the logo it already has; s.mu is
@@ -426,7 +437,7 @@ type Client struct {
 	Output string
 	// OnState receives each state; nil means the interface is unavailable.
 	OnState func(*State)
-	// OnWake, when set, is told that the backgrounds wake (Server.wake).
+	// OnWake, when set, is told that the backgrounds wake (Server.Wake).
 	OnWake func()
 
 	mu   sync.Mutex

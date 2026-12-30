@@ -1272,7 +1272,7 @@ func showStart(pages fs.FS, api *VaultAPI) {
 	api.power.allowed = api.notMoving
 	// The windows of the other screens end before the interface starts
 	// again in this process, which draws its own.
-	others, output, places := api.screens.start(following, api.view.Accessibility.HighContrast, api.power.Ask)
+	others, output, places := api.screens.start(following, api.view.Accessibility.HighContrast, api.power.Ask, func() { wapp.Event.Emit(wavesWake, nil) })
 	defer others()
 	api.mu.Lock()
 	api.view.Output, api.view.Places = output, places
@@ -1507,6 +1507,18 @@ func (v *VaultAPI) tellActivity(ctx context.Context) {
 	}
 }
 
+// wavesWake is the event that wakes the waves of the window of the start or
+// of the installation, with those of its veils.
+const wavesWake = "waves-wake"
+
+// Wake is a key or the mouse on the window of the start or of the
+// installation: the waves of every screen wake, and rest, together.
+func (v *VaultAPI) Wake() {
+	if v.screens.server != nil {
+		v.screens.server.Wake()
+	}
+}
+
 // startScreensOf draws, at the start, the veils of the screens other than
 // that of its window, with the windows of the screens of the interface
 // (bar.Launcher), told by a server of its own on the socket of the bars:
@@ -1521,18 +1533,21 @@ func (v *VaultAPI) tellActivity(ctx context.Context) {
 type startScreensOf struct {
 	rc, socket string
 	lidClosed  bool
+	// server tells the veils, once started; nil without labwc.
+	server *bar.Server
 }
 
 // start draws them until ctx ends; the returned function ends them and
 // waits for their processes. It gives the screen of the window of the start
 // and the places of the screens, for their lights. power is told the power
-// key; it must not block.
-func (s startScreensOf) start(ctx context.Context, contrast bool, power func()) (func(), string, map[string]bar.Place) {
+// key, and woken that the waves of every screen wake; neither must block.
+func (s *startScreensOf) start(ctx context.Context, contrast bool, power, woken func()) (func(), string, map[string]bar.Place) {
 	if s.rc == "" || s.socket == "" || !labwc.Running() {
 		return func() {}, "", nil
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	server := &bar.Server{Path: s.socket, OnOpen: startTarget(power)}
+	server := &bar.Server{Path: s.socket, OnOpen: startTarget(power), OnWake: woken}
+	s.server = server
 	served := make(chan struct{})
 	go func() {
 		defer close(served)

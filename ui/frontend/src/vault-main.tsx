@@ -5,7 +5,7 @@ import { StartOff } from './components/start-off';
 import { PowerKeyDialog } from './components/power-key-dialog';
 import { mount } from './mount';
 import { hiddenPage } from './lib/page-visibility';
-import { restDecorations, unattendedRest } from './hooks/use-decorations';
+import { restDecorations, unattendedRest, wakeDecorations } from './hooks/use-decorations';
 
 // The window of the vault, before the interface (cmd/osixia-atoll-ui vault.go):
 // shown at once, unlike the window of the interface, which a bar opens.
@@ -26,7 +26,13 @@ if (internal?.setResizable) {
 if (new URLSearchParams(location.search).has('install')) mount(() => <><InstallWindow/><PowerKeyDialog install/></>);
 else mount(() => <><VaultPage/><StartOff/><PowerKeyDialog/></>);
 // Nobody uses it yet: its waves rest after a while without a key nor the
-// mouse, as those of its veils on the other screens.
-restDecorations(unattendedRest);
+// mouse, with those of its veils on the other screens: used, one screen
+// wakes them all (VaultAPI.Wake), told back by an event.
+const wails = (window as unknown as {wails?: {
+  Call: {ByName(name: string): Promise<unknown>};
+  Events: {On(name: string, callback: () => void): () => void};
+}}).wails;
+wails?.Events.On('waves-wake', () => { wakeDecorations(true); });
+restDecorations(unattendedRest, wails && (() => void wails.Call.ByName('main.VaultAPI.Wake').catch(() => {})));
 document.documentElement.classList.remove(...hiddenPage);
 document.documentElement.removeAttribute('data-waves-out');

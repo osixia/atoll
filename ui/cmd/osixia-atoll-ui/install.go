@@ -236,7 +236,7 @@ func runInstall(pages fs.FS, labwcConfig, barSocket string) {
 	following, stop := context.WithCancel(context.Background())
 	defer stop()
 	go api.follow(following)
-	others, output, places := start.screens.start(following, start.view.Accessibility.HighContrast, start.power.Ask)
+	others, output, places := start.screens.start(following, start.view.Accessibility.HighContrast, start.power.Ask, func() { wapp.Event.Emit(wavesWake, nil) })
 	defer others()
 	start.view.Output, start.view.Places = output, places
 	zoom := 1.0

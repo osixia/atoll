@@ -113,8 +113,9 @@ export function useDecorations<T extends Element>() {
 
 // Wakes the decorations that rest, for restAfter again: their timelines go
 // on from where they stopped, without a jump. It tells whether it did, a
-// wake grouped with the one before doing nothing.
-export function wakeDecorations(): boolean {
+// wake grouped with the one before doing nothing, unless together: told to
+// every screen at once, it counts for each, or they would rest apart.
+export function wakeDecorations(together = false): boolean {
   if (!restAfter) return false;
   const now = performance.now();
   if (resting) {
@@ -125,7 +126,7 @@ export function wakeDecorations(): boolean {
     resting = false;
     document.documentElement.removeAttribute('data-decorations-resting');
     updateClock();
-  } else if (now - wokenAt < Math.min(1000, restAfter / 4)) {
+  } else if (!together && now - wokenAt < Math.min(1000, restAfter / 4)) {
     // Group mouse moves, but always refresh well before even a short rest
     // delay expires, so a moving pointer does not let the waves disappear.
     return false;
@@ -156,21 +157,21 @@ export function holdDecorations(hold: boolean) {
 
 // Lets the decorations of this window rest after the given delay without
 // change; the mouse over the window, or a key, wakes them, and tells
-// pointer, when given, at most once for each wake of the mouse. The
-// returned function lets them drift again for good.
-export function restDecorations(after: number, pointer?: () => void): () => void {
+// used, when given, at most once for each wake, and as the delay starts:
+// the other screens then wake with this one. The returned function lets
+// them drift again for good.
+export function restDecorations(after: number, used?: () => void): () => void {
   if (restAfter) return () => {};
   restAfter = after;
-  const moved = () => { if (wakeDecorations()) pointer?.(); };
-  const typed = () => { wakeDecorations(); };
-  document.addEventListener('pointermove', moved, {passive: true});
-  document.addEventListener('pointerover', moved, {passive: true});
-  document.addEventListener('keydown', typed, {passive: true, capture: true});
-  wakeDecorations();
+  const wake = () => { if (wakeDecorations()) used?.(); };
+  document.addEventListener('pointermove', wake, {passive: true});
+  document.addEventListener('pointerover', wake, {passive: true});
+  document.addEventListener('keydown', wake, {passive: true, capture: true});
+  wake();
   return () => {
-    document.removeEventListener('pointermove', moved);
-    document.removeEventListener('pointerover', moved);
-    document.removeEventListener('keydown', typed, {capture: true});
+    document.removeEventListener('pointermove', wake);
+    document.removeEventListener('pointerover', wake);
+    document.removeEventListener('keydown', wake, {capture: true});
     wakeDecorations();
     restAfter = 0;
     clearTimeout(restTimer);
@@ -183,7 +184,7 @@ export function restDecorations(after: number, pointer?: () => void): () => void
 export const unattendedRest = 30_000;
 
 // Lets the decorations rest while on (restDecorations), and drift again
-// once off.
-export function useRestingDecorations(on: boolean) {
-  useEffect(() => on ? restDecorations(unattendedRest) : undefined, [on]);
+// once off; used, which must not change at each render, as restDecorations.
+export function useRestingDecorations(on: boolean, used?: () => void) {
+  useEffect(() => on ? restDecorations(unattendedRest, used) : undefined, [on, used]);
 }

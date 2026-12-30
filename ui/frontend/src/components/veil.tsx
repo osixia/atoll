@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import type { BarSnapshot } from '@/bridge';
+import { barApi, type BarSnapshot } from '@/bridge';
 import { PageLights, PageWaves } from '@/components/waves';
 import { BackgroundPicture } from '@/components/background-picture';
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useRestingDecorations } from '@/hooks/use-decorations';
 import { cn } from '@/lib/utils';
 import { personPair } from '@/lib/colors';
+
+// At the start, the waves of every screen wake and rest together.
+const wakeOthers = () => void barApi().Wake().catch(() => {});
 
 // Covers a screen, its environment and its bar, while the full interface is
 // shown (ARCHITECTURE.md 10.7): neither can be clicked until the interface
@@ -28,7 +31,7 @@ export function Veil({output, snapshot}: {output: string; snapshot: BarSnapshot}
   // cancels the cleanup and uses the new state immediately.
   useEffect(() => { if (open) kept.current = snapshot; }, [open, snapshot]);
   // Nobody uses the computer while it is locked or starts: the waves rest.
-  useRestingDecorations(open && (!!snapshot.state.locked || !!start));
+  useRestingDecorations(open && (!!snapshot.state.locked || !!start), start ? wakeOthers : undefined);
   useEffect(() => {
     if (!open) {
       setShown(false);

@@ -73,7 +73,7 @@ type BarApp struct {
 func NewBar(info BarInfo, socket string) *BarApp {
 	b := &BarApp{Info: info}
 	b.Client = &bar.Client{Path: socket, Output: info.Output, OnState: b.changed}
-	if info.Mode == ModeBackdrop {
+	if info.Mode == ModeBackdrop || info.Mode == ModeVeil {
 		b.Client.OnWake = b.woken
 	}
 	return b
@@ -247,9 +247,9 @@ func (p *BarAPI) Open(target string) error {
 
 // Wake tells the other backgrounds that the mouse moved over this one, for
 // their waves to drift together; only a background without islet on its
-// screen does.
+// screen does, or a veil at the start.
 func (p *BarAPI) Wake() error {
-	if p.app.Info.Mode != ModeBackdrop || p.app.covered() {
+	if !p.app.drifts() {
 		return nil
 	}
 	return p.app.Client.Wake()
@@ -273,13 +273,27 @@ func (b *BarApp) covered() bool {
 	return shown || b.snapshot.State.Start
 }
 
-// woken wakes the waves of this background, the mouse having moved over
-// another, unless an islet covers it: they would drift unseen.
+// drifts tells whether the waves of this window drift with those of the
+// other screens: a background seen, or at the start, a veil.
+func (b *BarApp) drifts() bool {
+	switch b.Info.Mode {
+	case ModeBackdrop:
+		return !b.covered()
+	case ModeVeil:
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		return b.snapshot.State.Start
+	}
+	return false
+}
+
+// woken wakes the waves of this window, another screen being used, unless
+// they would drift unseen (drifts).
 func (b *BarApp) woken() {
 	b.mu.Lock()
 	ready := b.ready && b.snapshot.Connected
 	b.mu.Unlock()
-	if ready && !b.covered() {
+	if ready && b.drifts() {
 		b.window().Emit("bar:wake", nil)
 	}
 }

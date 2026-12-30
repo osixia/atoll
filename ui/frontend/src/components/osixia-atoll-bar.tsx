@@ -59,12 +59,13 @@ export function BarRoot() {
   // of the veil follow the page of the interface, open above it: they keep
   // drifting.
   // The backgrounds of the screens without islet drift together: the mouse
-  // over one wakes the others (BarAPI.Wake), which never pass it on.
+  // over one wakes the others (BarAPI.Wake), which never pass it on. So do
+  // the veils of the start, with its window (veil.tsx, vault-main.tsx).
   const rests = mode === 'backdrop';
   useEffect(() => {
     if (rests) restDecorations(wavesRest, mode === 'backdrop' ? () => void barApi().Wake().catch(() => {}) : undefined);
   }, [rests, mode]);
-  useEffect(() => mode === 'backdrop' ? onBarWake(() => { wakeDecorations(); }) : undefined, [mode]);
+  useEffect(() => mode === 'backdrop' || mode === 'veil' ? onBarWake(() => { wakeDecorations(true); }) : undefined, [mode]);
   const shown = snapshot?.connected && info ? JSON.stringify(snapshot.state.shown?.[info.output] ?? null) : '';
   useEffect(() => { if (rests) wakeDecorations(); }, [rests, shown]);
   // Behind the full interface, on a screen without environment, the veil only

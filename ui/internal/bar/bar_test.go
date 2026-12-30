@@ -436,3 +436,40 @@ func TestBackgroundsWakeTogether(t *testing.T) {
 		t.Fatal("not woken after wakeEvery")
 	}
 }
+
+// A window of the interface process that drifts with the bars: it wakes
+// them, is told each wake, and is told nothing without a bar.
+func TestWindowWakesWithTheBars(t *testing.T) {
+	told := make(chan struct{}, 8)
+	alone := &Server{OnWake: func() { told <- struct{}{} }}
+	alone.Wake()
+	if len(told) != 0 {
+		t.Fatal("told without a bar")
+	}
+	s := serve(t, func(string, string, string) {})
+	s.OnWake = alone.OnWake
+	s.Publish(State{Start: true})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	states, wakes := make(chan *State, 4), make(chan struct{}, 8)
+	c := &Client{Path: s.Path, Output: "DP-1", OnState: func(st *State) { states <- st }, OnWake: func() { wakes <- struct{}{} }}
+	go c.Run(ctx)
+	<-states
+	both := func() {
+		t.Helper()
+		for _, ch := range []chan struct{}{told, wakes} {
+			select {
+			case <-ch:
+			case <-time.After(5 * time.Second):
+				t.Fatal("not woken")
+			}
+		}
+	}
+	s.Wake()
+	both()
+	time.Sleep(wakeEvery)
+	if err := c.Wake(); err != nil {
+		t.Fatal(err)
+	}
+	both()
+}

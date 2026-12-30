@@ -154,3 +154,28 @@ func TestBarWaitsForFullInterfaceToClose(t *testing.T) {
 		}
 	}
 }
+
+// The veils drift with the other screens at the start alone, the
+// backgrounds only while seen.
+func TestWhichWindowsDriftTogether(t *testing.T) {
+	islet := map[string]bar.Environment{"screen": {}}
+	for _, c := range []struct {
+		mode  BarMode
+		state bar.State
+		want  int
+	}{
+		{ModeVeil, bar.State{Start: true}, 1},
+		{ModeVeil, bar.State{OsixiaAtoll: "other"}, 0},
+		{ModeBackdrop, bar.State{}, 1},
+		{ModeBackdrop, bar.State{Shown: islet}, 0},
+		{ModeBackdrop, bar.State{Start: true}, 0},
+		{ModeBar, bar.State{}, 0},
+	} {
+		w := &visibilityWindow{}
+		b := &BarApp{Info: BarInfo{Mode: c.mode, Output: "screen"}, Window: w, ready: true, snapshot: BarSnapshot{Connected: true, State: c.state}}
+		b.woken()
+		if w.updates != c.want {
+			t.Errorf("%s %+v: woken %d times, want %d", c.mode, c.state, w.updates, c.want)
+		}
+	}
+}
