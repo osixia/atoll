@@ -48,12 +48,14 @@ const (
 // EnvironmentMAC is the MAC address of the link of the environment index.
 func EnvironmentMAC(index int) string { return fmt.Sprintf("52:54:00:a7:01:%02x", index) }
 
+// MaxRoutes bounds the routes of the names of an environment.
+const MaxRoutes = 32
+
 // Bounds of a plan: MaxPrefixes for each environment, which
 // osixia-atoll-agent keeps to before it gives an islet a private network
 // (package vpn), a plan over one being refused whole.
 const (
 	MaxPrefixes  = 64
-	maxRoutes    = 32
 	maxServers   = 32 // two per tunnel of IKEv2 (vpn.Plan)
 	maxResolvers = 4
 	maxDirect    = 8
@@ -77,7 +79,7 @@ func Validate(p *fwvmv1.Plan) error {
 		if e.Network != "" && (!e.Web && !e.Local || LocalNetwork(e.Network) != e.Network) {
 			return errors.New("local network")
 		}
-		if len(e.Open)+len(e.Shut)+len(e.Internal) > MaxPrefixes || len(e.Dns) > maxRoutes || len(e.Direct) > maxDirect || len(e.Probes) > maxProbes {
+		if len(e.Open)+len(e.Shut)+len(e.Internal) > MaxPrefixes || len(e.Dns) > MaxRoutes || len(e.Direct) > maxDirect || len(e.Probes) > maxProbes {
 			return fmt.Errorf("environment %d: too many destinations", e.Index)
 		}
 		for _, s := range append(append([]string(nil), e.Open...), e.Shut...) {
@@ -115,6 +117,10 @@ func Validate(p *fwvmv1.Plan) error {
 				if r.Domain == "." || r.Server != "" || r.Shut || r.Internal || r.Source != "" {
 					return fmt.Errorf("environment %d: direct route %q", e.Index, r.Domain)
 				}
+				continue
+			}
+			// Names refused without a server to ask.
+			if r.Shut && r.Server == "" && r.Source == "" && !r.Internal {
 				continue
 			}
 			if a, err := netip.ParseAddr(r.Server); err != nil || !a.Is4() || r.Internal && !Internal(netip.PrefixFrom(a, 32)) {

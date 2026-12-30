@@ -126,7 +126,7 @@ message Environment {
 
 // DnsRoute sends the names of domain, "." for all, to server, a DNS of a
 // tunnel reached through the VPN VM; shut refuses them while the tunnel is
-// down.
+// down, or always when the connection has no server, then empty.
 message DnsRoute {
   string domain = 1;
   string server = 2;

@@ -632,7 +632,7 @@ func (x *Environment) GetNts() []string {
 
 // DnsRoute sends the names of domain, "." for all, to server, a DNS of a
 // tunnel reached through the VPN VM; shut refuses them while the tunnel is
-// down.
+// down, or always when the connection has no server, then empty.
 type DnsRoute struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	Domain string                 `protobuf:"bytes,1,opt,name=domain,proto3" json:"domain,omitempty"`

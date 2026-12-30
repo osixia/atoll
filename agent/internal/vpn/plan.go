@@ -88,11 +88,13 @@ func (l *Linux) Plan(vpns []*agentv1.Vpn) *fwvmv1.Plan {
 			for _, prefix := range shut {
 				e.Shut = append(e.Shut, prefix.String())
 			}
-			if len(v.Dns) == 0 {
-				continue
-			}
-			server, err := netip.ParseAddr(v.Dns[0])
-			if err != nil || !server.Is4() {
+			server, ok := dnsServer(v)
+			if !ok {
+				// No server to ask: its domains are answered nowhere rather
+				// than asked elsewhere.
+				for _, d := range v.DnsDomains {
+					e.Dns = append(e.Dns, &fwvmv1.DnsRoute{Domain: d, Shut: true})
+				}
 				continue
 			}
 			// At the office, its DNS directly, one of its destinations; its
@@ -109,6 +111,11 @@ func (l *Linux) Plan(vpns []*agentv1.Vpn) *fwvmv1.Plan {
 			}
 		}
 		e.Dns = append(e.Dns, all...)
+		// More names than a plan holds: this environment alone closes, the
+		// firewall VM would refuse the plan of all of them.
+		if len(e.Dns) > fwvm.MaxRoutes {
+			e.Closed, e.Dns = true, nil
+		}
 		if env == HostEnvironment {
 			l.exceptions(e, vpns, proven.resolvers)
 		}
@@ -151,6 +158,17 @@ func (l *Linux) Plan(vpns []*agentv1.Vpn) *fwvmv1.Plan {
 		p.Resolvers = upstreamResolvers()
 	}
 	return p
+}
+
+// dnsServer is the server v answers its names by, the first in IPv4, the
+// firewall VM having no IPv6.
+func dnsServer(v *agentv1.Vpn) (netip.Addr, bool) {
+	for _, d := range v.Dns {
+		if server, err := netip.ParseAddr(d); err == nil && server.Is4() {
+			return server, true
+		}
+	}
+	return netip.Addr{}, false
 }
 
 // LocalNetwork is the network the computer is on, whose devices the
@@ -201,7 +219,7 @@ func (l *Linux) exceptions(e *fwvmv1.Environment, vpns []*agentv1.Vpn, resolvers
 	// Sorted: the same plan is not given again under a new generation.
 	var direct []*fwvmv1.DnsRoute
 	for _, n := range slices.Sorted(maps.Keys(names)) {
-		if _, err := netip.ParseAddr(n); err != nil && gate.ValidDomain(n) && len(n) <= 253 && len(direct)+len(e.Dns) < 32 {
+		if _, err := netip.ParseAddr(n); err != nil && gate.ValidDomain(n) && len(n) <= 253 && len(direct)+len(e.Dns) < fwvm.MaxRoutes {
 			direct = append(direct, &fwvmv1.DnsRoute{Domain: n, Direct: true})
 		}
 	}

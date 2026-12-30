@@ -65,10 +65,8 @@ func proofOf(v *agentv1.Vpn) (proof, bool) {
 	address, err := netip.ParseAddr(u.Hostname())
 	if err != nil {
 		p.name = strings.ToLower(u.Hostname())
-		if len(v.Dns) > 0 {
-			if dns, err := netip.ParseAddr(v.Dns[0]); err == nil && fwvm.Internal(netip.PrefixFrom(dns, 32)) {
-				p.resolver = net.JoinHostPort(dns.String(), "53")
-			}
+		if dns, ok := dnsServer(v); ok && fwvm.Internal(netip.PrefixFrom(dns, 32)) {
+			p.resolver = net.JoinHostPort(dns.String(), "53")
 		}
 		// A name: its address learned through the tunnel, never asked to
 		// the network the computer is on.

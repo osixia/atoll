@@ -2,6 +2,7 @@ package vpn
 
 import (
 	"context"
+	"fmt"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -212,6 +213,59 @@ func TestDNSByUse(t *testing.T) {
 	v.Link = "on"
 	if ip := routeOf(s, "debian", "www.example.org"); ip != "" {
 		t.Fatal("a name of a connection turned off asked elsewhere")
+	}
+}
+
+// The domains of a connection without a server to ask, as a file with its
+// DNS in IPv6 only leaves it, are answered nowhere, never by the resolvers
+// of the network; the other names go on (ARCHITECTURE.md 9).
+func TestDomainsWithoutServer(t *testing.T) {
+	s := testService(t, AllRights)
+	v := testVPN()
+	v.Uses = []*agentv1.Use{{Environment: "debian", Required: true}}
+	s.effective = []*agentv1.Vpn{v}
+	for _, link := range []string{"on", "failed"} {
+		v.Dns, v.Link = nil, link
+		if err := Validate(v); err != nil {
+			t.Fatal(err)
+		}
+		if ip := routeOf(s, "debian", "intranet.example.org"); ip != "" {
+			t.Errorf("%s: a name of the connection asked to %s", link, ip)
+		}
+		if ip := routeOf(s, "debian", "wikipedia.org"); ip != "192.0.2.53" {
+			t.Errorf("%s: another name asked to %q", link, ip)
+		}
+		plan := (&Linux{Environments: []string{"debian"}}).Plan(s.effective)
+		if err := fwvm.Validate(plan); err != nil {
+			t.Errorf("%s: plan refused: %v", link, err)
+		}
+	}
+	// The first server in IPv4 answers.
+	v.Dns, v.Link = []string{"fd00::1", "10.9.0.1"}, "on"
+	if ip := routeOf(s, "debian", "intranet.example.org"); ip != "10.9.0.1" {
+		t.Errorf("a name of the connection asked to %q", ip)
+	}
+}
+
+// Too many domains for one environment close it alone: the plan stays one
+// the firewall VM accepts for the others.
+func TestTooManyDomains(t *testing.T) {
+	var vpns []*agentv1.Vpn
+	for n := range 3 {
+		v := testVPN()
+		v.Dns, v.DnsDomains = nil, nil
+		for d := range 16 {
+			v.DnsDomains = append(v.DnsDomains, fmt.Sprintf("d%d-%d.example.org", n, d))
+		}
+		v.Uses = []*agentv1.Use{{Environment: "debian", On: true}}
+		vpns = append(vpns, v)
+	}
+	plan := (&Linux{Environments: []string{"debian", "ubuntu"}}).Plan(vpns)
+	if err := fwvm.Validate(plan); err != nil {
+		t.Fatal(err)
+	}
+	if !plan.Environments[0].Closed || plan.Environments[1].Closed {
+		t.Fatalf("plan %v", plan)
 	}
 }
 

@@ -35,6 +35,8 @@ func TestValidate(t *testing.T) {
 		"option in prefix":     func(p *fwvmv1.Plan) { p.Environments[1].Open = []string{"10.9.0.0/24 accept"} },
 		"domain":               func(p *fwvmv1.Plan) { p.Environments[1].Dns[0].Domain = "a;b" },
 		"IPv6 DNS":             func(p *fwvmv1.Plan) { p.Environments[1].Dns[0].Server = "fd00::1" },
+		"no DNS":               func(p *fwvmv1.Plan) { p.Environments[1].Dns[0].Server, p.Environments[1].Dns[0].Source = "", "" },
+		"no DNS, shut, source": func(p *fwvmv1.Plan) { p.Environments[1].Dns[0].Server, p.Environments[1].Dns[0].Shut = "", true },
 		"server name":          func(p *fwvmv1.Plan) { p.TunnelServers[0].Endpoint = "vpn.example.org:51820" },
 		"server source":        func(p *fwvmv1.Plan) { p.TunnelServers[0].Source = "10.203.0.2" },
 		"no source":            func(p *fwvmv1.Plan) { p.TunnelServers[0].Source = "" },

@@ -131,7 +131,7 @@ func TestLargestPlanFits(t *testing.T) {
 		for n := range MaxPrefixes {
 			e.Open = append(e.Open, fmt.Sprintf("100.100.%d.100/32", 100+n))
 		}
-		for range maxRoutes {
+		for range MaxRoutes {
 			e.Dns = append(e.Dns, &fwvmv1.DnsRoute{Domain: domain, Server: "100.100.100.100", Source: vpnvm.DNSSource(0)})
 		}
 		p.Environments = append(p.Environments, e)
