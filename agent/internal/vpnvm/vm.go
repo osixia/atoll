@@ -52,6 +52,7 @@ type Config struct {
 // itself, the randomness of the host, and its two links, on interfaces of
 // the host that osixia-atoll-agent creates. It is destroyed, never rebooted:
 // osixia-atoll-agent starts it again from its image.
+// Without a USB controller, which libvirt adds unless told.
 func DomainXML(c Config) string {
 	return fmt.Sprintf(`<domain type='kvm'>
   <name>%s</name>
@@ -70,6 +71,7 @@ func DomainXML(c Config) string {
   <on_crash>destroy</on_crash>
   %s
   <devices>
+    <controller type='usb' model='none'/>
     <controller type='virtio-serial'/>
     <channel type='unix'>
       <source mode='bind'/>

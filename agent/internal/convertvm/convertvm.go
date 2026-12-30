@@ -126,7 +126,8 @@ func (m *Manager) Available() bool {
 // directly, the disk of LibreOffice read-only, no network card, no display,
 // no memory balloon, the port to the relay, whose socket libvirt places
 // itself, the randomness of the host, under an account no other VM has. It is
-// destroyed, never rebooted.
+// destroyed, never rebooted. Without a USB controller, which libvirt adds
+// unless told.
 func DomainXML(name, kernel, initramfs, office string, account sysvm.Account) string {
 	return fmt.Sprintf(`<domain type='kvm'>
   <name>%s</name>
@@ -151,6 +152,7 @@ func DomainXML(name, kernel, initramfs, office string, account sysvm.Account) st
       <target dev='vda' bus='virtio'/>
       <readonly/>
     </disk>
+    <controller type='usb' model='none'/>
     <controller type='virtio-serial'/>
     <channel type='unix'>
       <source mode='bind'/>
