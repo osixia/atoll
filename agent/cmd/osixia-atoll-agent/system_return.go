@@ -198,13 +198,14 @@ func (p systemUpdatePolicy) checkReturn(ctx context.Context, b isletupdate.Boot,
 }
 
 // systemReturnEntry is systemBootEntry for a return. The version before has
-// no signed manifest any more: its image is checked by the certificate of
-// the running version, its tree by the signature of its OSTree commit.
+// no signed manifest any more: its image is checked by the certificates of
+// db the running version knows, its tree by the signature of its OSTree
+// commit.
 //
 // The TPM needs nothing more: as long as the image of the version before is
 // on the EFI partition, settleRootLocks keeps the lock of root for its
-// policy of PCR 11, and bindNextPCR7 lets no dbx change while that policy
-// has another key.
+// policy of PCR 11 and the key of db that signed it, and bindNext lets
+// nothing of PCR 7 change while either is another than the running one's.
 func systemReturnEntry(ctx context.Context, b isletupdate.Boot) error {
 	p, err := localSystemPolicy()
 	if err != nil {
@@ -246,7 +247,11 @@ func systemReturnEntry(ctx context.Context, b isletupdate.Boot) error {
 	}
 	m := installmedia.Manifest{OS: plan.Other.Stateroot, Version: b.Version, Ref: p.authorizedRef, Commit: b.Commit}
 	image := filepath.Join(bootDir, entry)
-	if err := verifySystemUKI(image, systemDB, m, slot); err != nil {
+	certs, err := newDiskSeal().presentCerts()
+	if err != nil {
+		return err
+	}
+	if err := verifySystemUKI(image, certs, m, slot); err != nil {
 		return err
 	}
 	if err := checkNotRevoked(newDiskSeal(), image); err != nil {

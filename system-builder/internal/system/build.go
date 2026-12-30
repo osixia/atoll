@@ -69,12 +69,14 @@ type BuildOptions struct {
 	UpdateURL   string // optional HTTPS publication root
 	Version     string // IMAGE_VERSION, e.g. 2026.12.0
 	Key         string // ed25519 secret key in OSTree's format (keygen)
-	// SecureBoot is the directory of the Secure Boot keys PK, KEK and db
-	// (keygen, secureboot.go): db signs systemd-boot and the UKIs.
+	// SecureBoot is the directory of the key of db, which signs systemd-boot
+	// and the UKIs (keygen, secureboot.go), of the certificates of PK and KEK
+	// and of the writes they signed offline (enroll, signedwrites.go).
 	SecureBoot string
 	// RevokedUKIs are the UKIs the dbx of the version revokes, every one
 	// revoked so far, by the SHA-256 of their signed image (ParseRevokedUKIs,
-	// secureboot.go); none: no dbx in the version, the firmware's left.
+	// secureboot.go), which must be those the dbx signed offline holds; none:
+	// no dbx in the version, the firmware's left.
 	RevokedUKIs []string
 	Debs        []string // Atoll's packages, .deb files
 	Packages    []string // more packages of Debian
@@ -143,21 +145,9 @@ func Build(ctx context.Context, r *Runner, w Work, o BuildOptions) error {
 		return fmt.Errorf("%s: %w", o.Key, err)
 	}
 	public := systemPublicKey(private)
-	sbKeys, err := LoadSecureBootKeys(o.SecureBoot)
-	if err != nil {
-		return fmt.Errorf("Secure Boot keys: %w", err)
-	}
-	now := time.Now()
-	enrollments, err := Enrollments(sbKeys, now)
+	enrollments, err := LoadSignedWrites(o.SecureBoot, o.RevokedUKIs)
 	if err != nil {
 		return err
-	}
-	dbx, err := DBX(sbKeys, o.RevokedUKIs, now)
-	if err != nil {
-		return fmt.Errorf("dbx: %w", err)
-	}
-	if dbx != nil {
-		enrollments = append(enrollments, *dbx)
 	}
 	if o.Mirror == "" {
 		o.Mirror = DefaultMirror
@@ -347,11 +337,6 @@ func makeTree(ctx context.Context, r *Runner, w Work, o BuildOptions, public str
 	// the first three; until then, the defaults of Debian.
 	files := append(treeFiles(public, OSRelease(string(osRelease), o.Version)),
 		treeFile{Path: "etc/systemd/system/systemd-firstboot.service", Link: "/dev/null"})
-	cert, err := os.ReadFile(w.Host(inDBCert))
-	if err != nil {
-		return err
-	}
-	files = append(files, treeFile{Path: "usr/lib/osixia-atoll/db.crt", Content: string(cert)})
 	if o.UpdateURL != "" {
 		files = append(files, treeFile{Path: "usr/lib/osixia-atoll/" + installmedia.TrustName, Content: string(o.UpdateTrust)}, treeFile{Path: "usr/lib/osixia-atoll/system.url", Content: o.UpdateURL + "\n"})
 	}
@@ -823,7 +808,7 @@ func treeFiles(public, osRelease string) []treeFile {
 		// wait for it (Before=systemd-user-sessions.service) and it stays
 		// Type=simple. Before it, by a unit of its own (sealDisksUnit), and
 		// so before it writes anything in the TPM, the sealing of the disks.
-		// Once its start is confirmed, the dbx of the version
+		// Once its start is confirmed, the dbx and db of the version
 		// (osixia-atoll-dbx.service). The USB controllers kept for the USB
 		// VM before, by a unit of its own, ahead of the lock of the modules
 		// (modulesLockFiles).

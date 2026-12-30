@@ -54,7 +54,7 @@ var bootModules = []string{
 	"loop", "dm_mod", "dm_crypt", "dm_integrity", "xts", "aesni_intel", "af_alg", "algif_skcipher",
 	// The file systems: ext4 of root, data and the vaults; erofs and overlay
 	// of composefs; the EFI partition (vfat, its code page and character
-	// set) and the EFI variables, which osixia-atoll-agent writes (dbx).
+	// set) and the EFI variables, which osixia-atoll-agent writes (dbx, db).
 	"ext4", "erofs", "overlay", "vfat", "nls_cp437", "nls_ascii", "efivarfs",
 	// Input: the keyboards and mice of the USB VM given to the computer
 	// (uinput, read through evdev); the FIDO function of a security key

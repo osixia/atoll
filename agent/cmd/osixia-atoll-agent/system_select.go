@@ -194,7 +194,11 @@ func systemBootEntry(ctx context.Context, selecting bool) error {
 		return errors.New("inactive entry already present")
 	}
 	path := filepath.Join(systemUpdatePrepared, installmedia.UKIDir, uki.Name)
-	if err := verifySystemUKI(path, systemDB, m, slot); err != nil {
+	certs, err := newDiskSeal().startableCerts()
+	if err != nil {
+		return err
+	}
+	if err := verifySystemUKI(path, certs, m, slot); err != nil {
 		return err
 	}
 	return stageBootFile(ctx, bootDir, src, uki)

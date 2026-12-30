@@ -46,7 +46,7 @@ func TestStrongChain(t *testing.T) {
 // Setup mode after PK is an error.
 func TestEnroll(t *testing.T) {
 	c := chainFixture(t, "2", 0)
-	if err := c.enrollKeys(); err != nil {
+	if err := c.enrollKeys(c.versionDB()); err != nil {
 		t.Fatal(err)
 	}
 	for _, e := range enrollments {
@@ -55,7 +55,16 @@ func TestEnroll(t *testing.T) {
 			t.Fatalf("%s: %q %v", e.name, b, err)
 		}
 	}
-	if err := chainFixture(t, "2", 1).enrollKeys(); err == nil {
+	// A repair enrolls the db root was bound to, not that of the version.
+	before := filepath.Join(c.enroll, "db-1.auth")
+	os.WriteFile(before, []byte("the db enrolled before"), 0o644)
+	if err := c.enrollKeys(before); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(c.efivars, enrollments[0].name+"-"+enrollments[0].guid)); !bytes.HasSuffix(b, []byte("the db enrolled before")) {
+		t.Fatalf("%q", b)
+	}
+	if err := chainFixture(t, "2", 1).enrollKeys("/dev/null"); err == nil {
 		t.Fatal("Setup mode after PK not seen")
 	}
 }
@@ -67,7 +76,7 @@ func TestEnrollRefused(t *testing.T) {
 		c := chainFixture(t, "2", 1)
 		// A directory in its place: the write fails.
 		os.Mkdir(filepath.Join(c.efivars, refused.name+"-"+refused.guid), 0o755)
-		if err := c.enrollKeys(); err == nil || !strings.Contains(err.Error(), "Secure Boot "+refused.name) {
+		if err := c.enrollKeys(c.versionDB()); err == nil || !strings.Contains(err.Error(), "Secure Boot "+refused.name) {
 			t.Fatalf("%s refused: %v", refused.name, err)
 		}
 		for _, e := range enrollments[i+1:] {

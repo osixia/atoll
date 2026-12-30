@@ -162,8 +162,8 @@ jobs:
           export XDG_RUNTIME_DIR="$RUNNER_TEMP/run" XDG_DATA_HOME="$RUNNER_TEMP/data"
           mkdir -m 0700 "$XDG_RUNTIME_DIR" "$XDG_DATA_HOME"
           make RELEASE=1 system-packages GUEST_RELEASE=dist
-      # Secret: the directory of osixia-atoll-system keygen, in a tar, in
-      # base64. Only in files of this step, removed whatever happens, and out
+      # Secret: the directory of osixia-atoll-system keygen, without PK.key
+      # and KEK.key, kept offline and refused here, in a tar, in base64. Only in files of this step, removed whatever happens, and out
       # of the environment of what builds.
       - name: System and ISO
         env:

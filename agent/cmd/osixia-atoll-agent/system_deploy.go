@@ -126,7 +126,11 @@ func prepareSystemUpdate(ctx context.Context) error {
 		return err
 	}
 	image := filepath.Join(stage.dir, installmedia.UKIDir, stage.manifest.UKIs[stage.slot].Name)
-	if err := verifySystemUKI(image, systemDB, stage.manifest, stage.slot); err != nil {
+	certs, err := newDiskSeal().versionCerts()
+	if err != nil {
+		return err
+	}
+	if err := verifySystemUKI(image, certs, stage.manifest, stage.slot); err != nil {
 		return err
 	}
 

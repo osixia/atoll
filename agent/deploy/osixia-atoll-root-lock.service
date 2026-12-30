@@ -2,12 +2,13 @@
 Description=Bind root to the key of the PCR 11 policy of the prepared Osixia Atoll version
 # On our ISO alone, started by osixia-atoll-agent once a version is
 # prepared, before its boot image goes to the EFI partition: a lock of root
-# for a new key of the policy, added by the key of root (ARCHITECTURE.md
-# 6.0.1, « Liaison au TPM », root_lock.go). It reads the header of root,
+# for a new key of the policy or a UKI signed by another key of db, added by
+# the key of root (ARCHITECTURE.md 6.0.1, « Liaison au TPM » and
+# « Remplacement de db », root_lock.go). It reads the header of root,
 # the TPM and the key of root, which the agent's own sandbox refuses.
 AssertKernelCommandLine=ostree
 AssertKernelCommandLine=!osixia-atoll.install
-RequiresMountsFor=/sysroot/ostree /var/lib/osixia-atoll
+RequiresMountsFor=/efi /sysroot/ostree /var/lib/osixia-atoll
 Requisite=osixia-atoll-agent.service
 After=osixia-atoll-agent.service osixia-atoll-system-prepare.service
 

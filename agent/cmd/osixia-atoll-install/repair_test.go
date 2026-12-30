@@ -21,33 +21,56 @@ func TestRepairOf(t *testing.T) {
 	otherDBX := empty
 	otherDBX.DBX = d([]byte("revoked"))
 	withNext := h
-	withNext.Next = []bootchain.NextLock{{Slot: 4, PCR7: d([]byte("pcr")), DBX: otherDBX.DBX}}
+	withNext.Next = []bootchain.NextLock{{Slot: 4, PCR7: d([]byte("pcr")), DB: sealed.DB, DBX: otherDBX.DBX}}
 	otherProduct := sealed
 	otherProduct.DB = d([]byte("rotated"))
+	// The lists of db of the product: that of "db", then "rotated".
+	first := bootchain.DBWrite{File: "db-1.auth", List: []byte("db")}
+	last := bootchain.DBWrite{File: "db.auth", List: []byte("rotated")}
+	one, both := []bootchain.DBWrite{first}, []bootchain.DBWrite{first, last}
+	onRotated := h
+	onRotated.Chain = &otherProduct
+	rotating := h
+	rotating.Next = []bootchain.NextLock{{Slot: 4, PCR7: d([]byte("pcr")), DB: otherProduct.DB, DBX: sealed.DBX}}
+	foreign := sealed
+	foreign.DB = d([]byte("another organization"))
+	otherKEK := sealed
+	otherKEK.KEK = d([]byte("another"))
 	otherSRK := append([]byte(nil), srk...)
 	otherSRK[10] = 8
 	for _, c := range []struct {
-		name              string
-		h                 bootchain.Header
-		product, firmware bootchain.Keys
-		srk               []byte
-		setup, secure     bool
-		want              repairKind
+		name          string
+		h             bootchain.Header
+		product       bootchain.Keys
+		writes        []bootchain.DBWrite
+		firmware      bootchain.Keys
+		srk           []byte
+		setup, secure bool
+		want          repairKind
+		db            string
 	}{
-		{"firmware reset", h, sealed, empty, srk, true, false, repairEnroll},
-		{"Secure Boot off", h, sealed, sealed, srk, false, false, repairSecureBoot},
-		{"other TPM", h, sealed, empty, otherSRK, true, false, noRepair},
-		{"no TPM key", h, sealed, empty, nil, true, false, noRepair},
-		{"dbx changed", h, sealed, otherDBX, srk, true, false, noRepair},
-		{"dbx changed, bound beforehand", withNext, sealed, otherDBX, srk, true, false, repairEnroll},
-		{"other product keys", h, otherProduct, empty, srk, true, false, noRepair},
-		{"never sealed", bootchain.Header{Provisional: []int{1}}, sealed, empty, srk, true, false, noRepair},
-		{"no chain token", bootchain.Header{Sealed: true, SRK: h.SRK}, sealed, empty, srk, true, false, noRepair},
-		{"other keys, Secure Boot off", h, sealed, otherProduct, srk, false, false, noRepair},
-		{"Secure Boot on", h, sealed, sealed, srk, false, true, noRepair},
+		{"firmware reset", h, sealed, one, empty, srk, true, false, repairEnroll, "db-1.auth"},
+		{"Secure Boot off", h, sealed, one, sealed, srk, false, false, repairSecureBoot, ""},
+		{"other TPM", h, sealed, one, empty, otherSRK, true, false, noRepair, ""},
+		{"no TPM key", h, sealed, one, empty, nil, true, false, noRepair, ""},
+		{"dbx changed", h, sealed, one, otherDBX, srk, true, false, noRepair, ""},
+		{"dbx changed, bound beforehand", withNext, sealed, one, otherDBX, srk, true, false, repairEnroll, "db-1.auth"},
+		{"other product keys", h, otherKEK, one, empty, srk, true, false, noRepair, ""},
+		{"never sealed", bootchain.Header{Provisional: []int{1}}, sealed, one, empty, srk, true, false, noRepair, ""},
+		{"no chain token", bootchain.Header{Sealed: true, SRK: h.SRK}, sealed, one, empty, srk, true, false, noRepair, ""},
+		{"other keys, Secure Boot off", h, sealed, one, otherProduct, srk, false, false, noRepair, ""},
+		{"Secure Boot on", h, sealed, one, sealed, srk, false, true, noRepair, ""},
+		// db replaced since: the computer at the old list or at the new one.
+		{"old db", h, otherProduct, both, empty, srk, true, false, repairEnroll, "db-1.auth"},
+		{"new db", onRotated, otherProduct, both, empty, srk, true, false, repairEnroll, "db.auth"},
+		{"new db, older installation key", onRotated, sealed, one, empty, srk, true, false, noRepair, ""},
+		{"foreign db", bootchain.Header{Sealed: true, SRK: h.SRK, Chain: &foreign}, otherProduct, both, empty, srk, true, false, noRepair, ""},
+		{"db written, not started", rotating, otherProduct, both, otherProduct, srk, false, false, repairSecureBoot, ""},
+		{"db written, keys lost", rotating, otherProduct, both, empty, srk, true, false, repairEnroll, "db-1.auth"},
+		{"foreign db enrolled, Secure Boot off", rotating, otherProduct, both, foreign, srk, false, false, noRepair, ""},
 	} {
-		if got, why := repairOf(c.h, c.product, c.firmware, c.srk, c.setup, c.secure); got != c.want {
-			t.Errorf("%s: %v (%s)", c.name, got, why)
+		if got, db, why := repairOf(c.h, c.product, c.writes, c.firmware, c.srk, c.setup, c.secure); got != c.want || db != c.db {
+			t.Errorf("%s: %v %q (%s)", c.name, got, db, why)
 		}
 	}
 }
@@ -93,7 +116,9 @@ func TestInstalledRoot(t *testing.T) {
 
 func TestWindowRepair(t *testing.T) {
 	w := newWindow()
-	call := func(a installv1.Action) string { return w.call(context.Background(), &installv1.Request{Action: a}).Error }
+	call := func(a installv1.Action) string {
+		return w.call(context.Background(), &installv1.Request{Action: a}).Error
+	}
 	if call(installv1.Action_ACTION_REPAIR) == "" {
 		t.Fatal("repair outside its phase")
 	}

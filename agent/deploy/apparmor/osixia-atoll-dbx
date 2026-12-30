@@ -1,15 +1,16 @@
 # Installed as /etc/apparmor.d/osixia-atoll-dbx by the package
 # osixia-atoll-agent: the profile of osixia-atoll-agent --update-dbx, the
-# writing of the dbx list of the version (osixia-atoll-dbx.service,
-# ARCHITECTURE.md 6.0.1, « Changement de dbx »), in complain mode until it
-# is tried on our ISO. Named without a path: its unit alone gives it
+# writing of the dbx and db lists of the version and of its loader
+# (osixia-atoll-dbx.service, ARCHITECTURE.md 6.0.1, « Changement de dbx » and
+# « Remplacement de db »), in complain mode until it is tried on our ISO. Named without a path: its unit alone gives it
 # (AppArmorProfile=).
 #
 # With osixia-atoll-root-lock and osixia-atoll-seal-disks, the only
 # profiles of Atoll that give the key of root and the LUKS header of root:
 # to cryptsetup and systemd-cryptenroll, which inherit it (ix), to bind
-# root to the PCR 7 the list will give. Beside them, the dbx variable of the firmware alone, the
-# UKIs of the EFI partition read, and its own mark.
+# root to the PCR 7 the change will give. Beside them, the dbx and db
+# variables of the firmware alone, the loader of the EFI partition written,
+# its UKIs read, and its own marks.
 
 abi <abi/4.0>,
 
@@ -18,7 +19,7 @@ abi <abi/4.0>,
 profile osixia-atoll-dbx flags=(complain, attach_disconnected) {
   #include <abstractions/base>
 
-  # The immutable flag of the variable; the device mapper and the memory
+  # The immutable flag of the variables; the device mapper and the memory
   # cryptsetup locks.
   capability linux_immutable,
   capability sys_admin,
@@ -36,23 +37,27 @@ profile osixia-atoll-dbx flags=(complain, attach_disconnected) {
   /usr/bin/systemd-cryptenroll ix,
   /etc/tpm2-tss/{,**} r,
 
-  # The list and the keys of the product, the key of the policy of the PCR 11.
+  # The lists and the keys of the product, the key of the policy of the PCR 11,
+  # the loader of the version.
   /usr/lib/osixia-atoll/secureboot/{,**} r,
-  # The variables of the firmware, and the writing of dbx alone.
+  /usr/lib/systemd/boot/efi/systemd-bootx64.efi.signed r,
+  # The variables of the firmware, and the writing of dbx and db alone.
   /sys/firmware/efi/efivars/ r,
   /sys/firmware/efi/efivars/* r,
-  /sys/firmware/efi/efivars/dbx-d719b2cb-3d3a-4596-a3bc-dad00e67656f w,
+  /sys/firmware/efi/efivars/{db,dbx}-d719b2cb-3d3a-4596-a3bc-dad00e67656f w,
   # The measures of the TPM, root and its partition.
   /sys/** r,
   @{PROC}/cmdline r,
   @{PROC}/@{pid}/{mountinfo,mounts} r,
   /run/udev/{,**} r,
-  # The UKIs of the EFI partition, read; the confirmation of the start.
+  # The UKIs of the EFI partition, read; the confirmation of the start; the
+  # loader, exchanged with the new one written beside it.
   /efi/ r,
   /efi/{EFI,loader}/{,**} r,
-  # Its mark, and the lock it shares with the lock of root.
+  /efi/EFI/BOOT/BOOTX64.{EFI,NEW} rw,
+  # Its marks, and the lock it shares with the lock of root.
   /var/lib/osixia-atoll/agent/ r,
-  /var/lib/osixia-atoll/agent/dbx-written{,.new} rw,
+  /var/lib/osixia-atoll/agent/{db,dbx}-written{,.new} rw,
   /run/osixia-atoll-root.lock rwk,
   # cryptsetup opens /run itself, for the directory of its locks there.
   /run/ r,

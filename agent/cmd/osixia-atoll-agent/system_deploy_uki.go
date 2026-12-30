@@ -7,7 +7,6 @@ import (
 	"crypto/x509/pkix"
 	"encoding/asn1"
 	"encoding/binary"
-	"encoding/pem"
 	"errors"
 	"io"
 	"math/big"
@@ -19,22 +18,11 @@ import (
 
 // Only the PE32+ layout built by Atoll's ukify and systemd-sbsign. Check
 // it after the signed manifest's full-file hash. The Secure Boot signer
-// must match the certificate in the running, immutable deployment.
+// must be one of the certificates given, those of the db of the running,
+// immutable deployment (db_update.go).
 var errSystemUKI = errors.New("invalid or untrusted system UKI")
 
-func verifySystemUKI(path, db string, manifest installmedia.Manifest, slot string) error {
-	certPEM, err := os.ReadFile(db)
-	if err != nil {
-		return err
-	}
-	block, rest := pem.Decode(certPEM)
-	if block == nil || block.Type != "CERTIFICATE" || len(bytes.TrimSpace(rest)) != 0 {
-		return errSystemUKI
-	}
-	cert, err := x509.ParseCertificate(block.Bytes)
-	if err != nil {
-		return err
-	}
+func verifySystemUKI(path string, certs []*x509.Certificate, manifest installmedia.Manifest, slot string) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
@@ -128,7 +116,12 @@ func verifySystemUKI(path, db string, manifest installmedia.Manifest, slot strin
 		le.Uint16(sig[4:]) != 0x200 || le.Uint16(sig[6:]) != 2 {
 		return errSystemUKI
 	}
-	return verifyUKISigner(sig[8:length], h.Sum(nil), cert)
+	for _, cert := range certs {
+		if verifyUKISigner(sig[8:length], h.Sum(nil), cert) == nil {
+			return nil
+		}
+	}
+	return errSystemUKI
 }
 
 func ukiField(release, key, want string) bool {

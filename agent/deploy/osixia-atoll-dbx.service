@@ -1,17 +1,20 @@
 [Unit]
-Description=Apply the dbx list of this Osixia Atoll version
+Description=Apply the Secure Boot lists and the loader of this Osixia Atoll version
 # On our ISO alone, wanted by osixia-atoll-agent (system-builder,
-# osixia-atoll-iso.conf), once its start is confirmed: the dbx the version
-# carries in its signed tree, written by the key of KEK, root bound
-# beforehand to the PCR 7 it will give (ARCHITECTURE.md 6.0.1, « Changement
-# de dbx », dbx_update.go). Refused by the agent, it is tried again at a
-# next start; refused by the firmware, only another list is. It
-# writes efivarfs and reads the header of root, the TPM and the key of
-# root, which the agent's own sandbox refuses.
+# osixia-atoll-iso.conf), once its start is confirmed: the dbx and the db
+# the version carries in its signed tree, signed by the key of KEK, then its
+# loader when db changes, one a start, root bound beforehand to the PCR 7 it
+# will give (ARCHITECTURE.md 6.0.1, « Changement de dbx » and « Remplacement
+# de db », dbx_update.go, db_update.go). Refused by the agent, it is tried
+# again at a next start; refused by the firmware, only another list is. It
+# writes efivarfs and the EFI partition and reads the header of root, the
+# TPM and the key of root, which the agent's own sandbox refuses.
 AssertKernelCommandLine=ostree
 AssertKernelCommandLine=!osixia-atoll.install
-ConditionPathExists=/usr/lib/osixia-atoll/secureboot/dbx.auth
-RequiresMountsFor=/sysroot/ostree /var/lib/osixia-atoll
+# Not started when the version revokes nothing and db was never replaced.
+ConditionPathExists=|/usr/lib/osixia-atoll/secureboot/dbx.auth
+ConditionPathExists=|/usr/lib/osixia-atoll/secureboot/db-1.auth
+RequiresMountsFor=/efi /sysroot/ostree /var/lib/osixia-atoll
 Requisite=osixia-atoll-agent.service
 Requires=osixia-atoll-boot-ok.service
 After=osixia-atoll-agent.service osixia-atoll-boot-ok.service systemd-bless-boot.service

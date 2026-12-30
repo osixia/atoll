@@ -277,14 +277,17 @@ func prepareInputs(in string, o BuildOptions) error {
 	if err := os.MkdirAll(filepath.Join(in, SecureBootDir), 0o700); err != nil {
 		return err
 	}
-	for _, name := range SecureBootKeys {
-		for _, ext := range []string{".key", ".crt"} {
-			if err := copyFile(filepath.Join(o.SecureBoot, name+ext), filepath.Join(in, SecureBootDir, name+ext), 0o600); err != nil {
-				return err
-			}
-		}
+	// Checked before the virtual machine is made, then again by the build
+	// inside. Never the private keys of PK and KEK, were they there.
+	writes, err := LoadSignedWrites(o.SecureBoot, o.RevokedUKIs)
+	if err != nil {
+		return err
 	}
-	for _, name := range []string{PCRKeyName, PCRPublicName} {
+	names := []string{"PK.crt", "KEK.crt", "db.crt", "db.key", PCRKeyName, PCRPublicName}
+	for _, e := range writes {
+		names = append(names, e.file)
+	}
+	for _, name := range names {
 		if err := copyFile(filepath.Join(o.SecureBoot, name), filepath.Join(in, SecureBootDir, name), 0o600); err != nil {
 			return err
 		}

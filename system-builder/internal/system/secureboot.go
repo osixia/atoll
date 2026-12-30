@@ -28,9 +28,10 @@ import (
 // renforcée »): PK, KEK and db, enrolled by the installation in a firmware
 // in Setup mode, without Microsoft's keys. db signs systemd-boot and the
 // UKIs (systemd-sbsign, through ukify); PK signs the lists of PK and KEK,
-// KEK the list of db. keygen makes development ones; Osixia's and an
-// organization's are kept in hardware modules (section 6.3), the build
-// only reads the files it is given.
+// KEK those of db and dbx. The private keys of PK and KEK are kept offline:
+// the enroll command alone reads them (signedwrites.go), the build has that
+// of db, the certificates and the writes signed. keygen makes development
+// ones.
 var SecureBootKeys = []string{"PK", "KEK", "db"}
 
 // SecureBootDir is the directory of the Secure Boot keys beside system.key.
@@ -42,48 +43,60 @@ const SecureBootDir = "secureboot"
 const SecureBootBits = 3072
 
 // NewSecureBootKeys writes NAME.key (PEM, 0600) and NAME.crt (PEM) for PK,
-// KEK and db in dir, which must not hold them yet. RSA 3072
-// (SecureBootBits); valid twenty years: firmwares do not check the dates.
+// KEK and db in dir, which must not hold them yet.
 func NewSecureBootKeys(dir, owner string) error {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
 	for _, name := range SecureBootKeys {
-		key, err := rsa.GenerateKey(rand.Reader, SecureBootBits)
-		if err != nil {
-			return err
-		}
-		serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 127))
-		if err != nil {
-			return err
-		}
-		now := time.Now().UTC().Truncate(time.Hour)
-		tmpl := &x509.Certificate{
-			SerialNumber: serial,
-			Subject:      pkix.Name{CommonName: owner + " " + name},
-			NotBefore:    now.Add(-time.Hour), NotAfter: now.AddDate(20, 0, 0),
-			KeyUsage: x509.KeyUsageDigitalSignature, BasicConstraintsValid: true,
-		}
-		der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
-		if err != nil {
-			return err
-		}
-		f, err := os.OpenFile(filepath.Join(dir, name+".key"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-		if err != nil {
-			return err
-		}
-		err = pem.Encode(f, &pem.Block{Type: "PRIVATE KEY", Bytes: mustPKCS8(key)})
-		if cerr := f.Close(); err == nil {
-			err = cerr
-		}
-		if err != nil {
-			return err
-		}
-		if err := os.WriteFile(filepath.Join(dir, name+".crt"), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644); err != nil {
+		if err := NewSecureBootKey(dir, name, owner); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// NewSecureBootKey writes name.key and name.crt in dir, which must not hold
+// them yet: PK, KEK, db, or the db that replaces another. RSA 3072
+// (SecureBootBits); valid twenty years: firmwares do not check the dates.
+// The start of its serial number is in its name: a firmware that looks for
+// a signer by name never takes a db for the one it replaces.
+func NewSecureBootKey(dir, name, owner string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	key, err := rsa.GenerateKey(rand.Reader, SecureBootBits)
+	if err != nil {
+		return err
+	}
+	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 127))
+	if err != nil {
+		return err
+	}
+	now := time.Now().UTC().Truncate(time.Hour)
+	tmpl := &x509.Certificate{
+		SerialNumber: serial,
+		Subject:      pkix.Name{CommonName: fmt.Sprintf("%s %s %.8s", owner, name, fmt.Sprintf("%032x", serial))},
+		NotBefore:    now.Add(-time.Hour), NotAfter: now.AddDate(20, 0, 0),
+		KeyUsage: x509.KeyUsageDigitalSignature, BasicConstraintsValid: true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(filepath.Join(dir, name+".key"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	err = pem.Encode(f, &pem.Block{Type: "PRIVATE KEY", Bytes: mustPKCS8(key)})
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, name+".crt"), certificatePEM(der), 0o644)
+}
+
+func certificatePEM(der []byte) []byte {
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 }
 
 // TrialOwner is the name keygen puts in the certificates unless told
@@ -91,15 +104,39 @@ func NewSecureBootKeys(dir, owner string) error {
 const TrialOwner = "Osixia Atoll development"
 
 // RefuseTrialKeys refuses the Secure Boot keys of dir that keygen made for
-// tests, told by the names of their certificates.
+// tests, told by the names of their certificates, those of the lists of db
+// included.
 func RefuseTrialKeys(dir string) error {
-	keys, err := LoadSecureBootKeys(dir)
+	var certs []*x509.Certificate
+	for _, name := range SecureBootKeys {
+		cert, err := LoadSecureBootCert(filepath.Join(dir, name+".crt"))
+		if err != nil {
+			return err
+		}
+		certs = append(certs, cert)
+	}
+	writes, err := readWrites(dir, certs[0], certs[1])
 	if err != nil {
 		return err
 	}
-	for _, name := range SecureBootKeys {
-		if strings.HasPrefix(keys[name].Cert.Subject.CommonName, TrialOwner) {
-			return fmt.Errorf("%s is a key for tests (%s): a version to publish needs its own (keygen -owner NAME), a test -development", name, TrialOwner)
+	for _, e := range writes.DB {
+		certs = append(certs, e.certs...)
+	}
+	for _, cert := range certs {
+		if strings.HasPrefix(cert.Subject.CommonName, TrialOwner) {
+			return fmt.Errorf("%s is a key for tests: a version to publish needs its own (keygen -owner NAME), a test -development", cert.Subject.CommonName)
+		}
+	}
+	return nil
+}
+
+// RefuseOfflineKeys refuses a directory given to the build of a version to
+// publish that holds the private key of PK or KEK: kept offline, whoever
+// takes them with db gives a computer the keys of its start.
+func RefuseOfflineKeys(dir string) error {
+	for _, name := range []string{"PK", "KEK"} {
+		if _, err := os.Lstat(filepath.Join(dir, name+".key")); !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("%s.key is in %s: the private keys of PK and KEK stay offline (osixia-atoll-system enroll), the build takes the writes they signed", name, dir)
 		}
 	}
 	return nil
@@ -120,42 +157,59 @@ type SecureBootKey struct {
 	Key  *rsa.PrivateKey
 }
 
-// LoadSecureBootKeys reads PK, KEK and db from dir; keys shorter than
-// SecureBootBits are refused, an installation keeping them for years.
-func LoadSecureBootKeys(dir string) (map[string]SecureBootKey, error) {
-	keys := map[string]SecureBootKey{}
-	for _, name := range SecureBootKeys {
-		certPEM, err := os.ReadFile(filepath.Join(dir, name+".crt"))
-		if err != nil {
-			return nil, err
-		}
-		keyPEM, err := os.ReadFile(filepath.Join(dir, name+".key"))
-		if err != nil {
-			return nil, err
-		}
-		cb, _ := pem.Decode(certPEM)
-		kb, _ := pem.Decode(keyPEM)
-		if cb == nil || kb == nil {
-			return nil, fmt.Errorf("%s: not PEM", name)
-		}
-		cert, err := x509.ParseCertificate(cb.Bytes)
-		if err != nil {
-			return nil, fmt.Errorf("%s.crt: %w", name, err)
-		}
-		parsed, err := x509.ParsePKCS8PrivateKey(kb.Bytes)
-		if err != nil {
-			return nil, fmt.Errorf("%s.key: %w", name, err)
-		}
-		key, ok := parsed.(*rsa.PrivateKey)
-		if !ok || !key.PublicKey.Equal(cert.PublicKey) {
-			return nil, fmt.Errorf("%s: the key is not the certificate's RSA key", name)
-		}
-		if bits := key.N.BitLen(); bits < SecureBootBits {
-			return nil, fmt.Errorf("%s: RSA %d, at least %d is needed: make new Secure Boot keys (osixia-atoll-system keygen -out NEWDIR)", name, bits, SecureBootBits)
-		}
-		keys[name] = SecureBootKey{Cert: cert, Key: key}
+// LoadSecureBootCert reads a certificate of a Secure Boot key; one shorter
+// than SecureBootBits is refused, an installation keeping it for years.
+func LoadSecureBootCert(path string) (*x509.Certificate, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
 	}
-	return keys, nil
+	block, _ := pem.Decode(b)
+	if block == nil || block.Type != "CERTIFICATE" {
+		return nil, fmt.Errorf("%s: not a PEM certificate", path)
+	}
+	cert, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return cert, checkSecureBootCert(strings.TrimSuffix(filepath.Base(path), ".crt"), cert)
+}
+
+func checkSecureBootCert(name string, cert *x509.Certificate) error {
+	public, ok := cert.PublicKey.(*rsa.PublicKey)
+	if !ok {
+		return fmt.Errorf("%s: not an RSA key", name)
+	}
+	if bits := public.N.BitLen(); bits < SecureBootBits {
+		return fmt.Errorf("%s: RSA %d, at least %d is needed: make new Secure Boot keys (osixia-atoll-system keygen -out NEWDIR)", name, bits, SecureBootBits)
+	}
+	return nil
+}
+
+// LoadSecureBootKey reads one key of dir, its certificate and its private
+// key, checked to be a pair.
+func LoadSecureBootKey(dir, name string) (SecureBootKey, error) {
+	cert, err := LoadSecureBootCert(filepath.Join(dir, name+".crt"))
+	if err != nil {
+		return SecureBootKey{}, err
+	}
+	b, err := os.ReadFile(filepath.Join(dir, name+".key"))
+	if err != nil {
+		return SecureBootKey{}, err
+	}
+	block, _ := pem.Decode(b)
+	if block == nil {
+		return SecureBootKey{}, fmt.Errorf("%s.key: not PEM", name)
+	}
+	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	if err != nil {
+		return SecureBootKey{}, fmt.Errorf("%s.key: %w", name, err)
+	}
+	key, ok := parsed.(*rsa.PrivateKey)
+	if !ok || !key.PublicKey.Equal(cert.PublicKey) {
+		return SecureBootKey{}, fmt.Errorf("%s: the key is not the certificate's RSA key", name)
+	}
+	return SecureBootKey{Cert: cert, Key: key}, nil
 }
 
 // GUIDs of UEFI, in their textual form.
@@ -213,35 +267,21 @@ func efiTime(t time.Time) []byte {
 	return b[:]
 }
 
-// Enrollment is what writes one variable in a firmware in Setup mode: its
-// name and GUID for efivarfs, and the payload after the attributes, an
-// EFI_VARIABLE_AUTHENTICATION_2 then the signature list.
+// Enrollment is what writes one variable: its name and GUID for efivarfs,
+// and the payload after the attributes, an EFI_VARIABLE_AUTHENTICATION_2
+// then the signature list.
 type Enrollment struct {
 	Name    string
 	GUID    string
 	Payload []byte
-}
-
-// File is its name in efivarfs.
-func (e Enrollment) File() string { return e.Name + "-" + e.GUID }
-
-// Enrollments are db, KEK then PK, in the order they are written: PK last,
-// since writing it leaves Setup mode. PK and KEK are signed by PK, db by
-// KEK; at one time, which must not be older than the firmware's last write.
-func Enrollments(keys map[string]SecureBootKey, at time.Time) ([]Enrollment, error) {
-	var out []Enrollment
-	for _, v := range []struct{ name, guid, signer string }{
-		{"db", efiImageSecurityDB, "KEK"},
-		{"KEK", efiGlobalVariable, "PK"},
-		{"PK", efiGlobalVariable, "PK"},
-	} {
-		e, err := authenticated(v.name, v.guid, signatureList(keys[v.name].Cert), keys[v.signer], at)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, e)
-	}
-	return out, nil
+	// file is its name in the directory of the build and in the tree
+	// (signedwrites.go).
+	file string
+	// What the payload says: its time, its list, the certificates of a
+	// list of keys.
+	at    time.Time
+	list  []byte
+	certs []*x509.Certificate
 }
 
 // authenticated is the write of list in the variable name: an
@@ -249,15 +289,7 @@ func Enrollments(keys map[string]SecureBootKey, at time.Time) ([]Enrollment, err
 // name, the GUID, the attributes, the time and the list, then the list.
 func authenticated(name, guid string, list []byte, signer SecureBootKey, at time.Time) (Enrollment, error) {
 	stamp := efiTime(at)
-	var signed bytes.Buffer
-	for _, u := range utf16.Encode([]rune(name)) {
-		binary.Write(&signed, binary.LittleEndian, u)
-	}
-	signed.Write(guidBytes(guid))
-	binary.Write(&signed, binary.LittleEndian, uint32(EnrollmentAttributes))
-	signed.Write(stamp)
-	signed.Write(list)
-	p7, err := pkcs7Detached(signed.Bytes(), signer)
+	p7, err := pkcs7Detached(signedBytes(name, guid, stamp, list), signer)
 	if err != nil {
 		return Enrollment{}, err
 	}
@@ -270,12 +302,26 @@ func authenticated(name, guid string, list []byte, signer SecureBootKey, at time
 	payload.Write(guidBytes(efiCertTypePKCS7))
 	payload.Write(p7)
 	payload.Write(list)
-	return Enrollment{Name: name, GUID: guid, Payload: payload.Bytes()}, nil
+	return Enrollment{Name: name, GUID: guid, Payload: payload.Bytes(), file: name + ".auth", at: at.UTC().Truncate(time.Second), list: list}, nil
+}
+
+// signedBytes is what an authenticated write signs, and the firmware checks:
+// the name without its NUL, the GUID, the attributes, the time, the list.
+func signedBytes(name, guid string, stamp, list []byte) []byte {
+	var signed bytes.Buffer
+	for _, u := range utf16.Encode([]rune(name)) {
+		binary.Write(&signed, binary.LittleEndian, u)
+	}
+	signed.Write(guidBytes(guid))
+	binary.Write(&signed, binary.LittleEndian, uint32(EnrollmentAttributes))
+	signed.Write(stamp)
+	signed.Write(list)
+	return signed.Bytes()
 }
 
 // The dbx of a version (ARCHITECTURE.md 6.0.1, « Changement de dbx »):
 // the UKIs it revokes, by the SHA-256 the firmware computes of a signed
-// program (its Authenticode digest), given to the build; written whole
+// program (its Authenticode digest), given to enroll; written whole
 // by osixia-atoll-agent at the first confirmed start of the version, never
 // appended, so the list must hold every UKI revoked so far.
 
@@ -328,25 +374,6 @@ func dbxList(digests []string) ([]byte, error) {
 		b.Write(v)
 	}
 	return b.Bytes(), nil
-}
-
-// DBX is the write of dbx with the UKIs revoked, signed by KEK; none when
-// no UKI is revoked: an empty write would delete the variable, and the
-// list the firmware came with stays as it is.
-func DBX(keys map[string]SecureBootKey, revoked []string, at time.Time) (*Enrollment, error) {
-	revoked, err := ParseRevokedUKIs([]byte(strings.Join(revoked, "\n")))
-	if err != nil || len(revoked) == 0 {
-		return nil, err
-	}
-	list, err := dbxList(revoked)
-	if err != nil {
-		return nil, err
-	}
-	e, err := authenticated("dbx", efiImageSecurityDB, list, keys["KEK"], at)
-	if err != nil {
-		return nil, err
-	}
-	return &e, nil
 }
 
 var (
@@ -403,8 +430,13 @@ func pkcs7Detached(data []byte, signer SecureBootKey) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	return pkcs7Of(sig, signer.Cert)
+}
+
+// pkcs7Of is the SignedData of pkcs7Detached around the signature sig.
+func pkcs7Of(sig []byte, signer *x509.Certificate) ([]byte, error) {
 	null := asn1.RawValue{Tag: asn1.TagNull}
-	certificates, err := asn1.Marshal(asn1.RawValue{Class: asn1.ClassContextSpecific, Tag: 0, IsCompound: true, Bytes: signer.Cert.Raw})
+	certificates, err := asn1.Marshal(asn1.RawValue{Class: asn1.ClassContextSpecific, Tag: 0, IsCompound: true, Bytes: signer.Raw})
 	if err != nil {
 		return nil, err
 	}
@@ -417,7 +449,7 @@ func pkcs7Detached(data []byte, signer SecureBootKey) ([]byte, error) {
 			Certificates: asn1.RawValue{FullBytes: certificates},
 			Signers: []signerInfo{{
 				Version:         1,
-				IssuerAndSerial: issuerAndSerial{Issuer: asn1.RawValue{FullBytes: signer.Cert.RawIssuer}, Serial: signer.Cert.SerialNumber},
+				IssuerAndSerial: issuerAndSerial{Issuer: asn1.RawValue{FullBytes: signer.RawIssuer}, Serial: signer.SerialNumber},
 				Digest:          algorithm{Algorithm: oidSHA256, Parameters: null},
 				Encryption:      algorithm{Algorithm: oidRSAEncryption, Parameters: null},
 				Signature:       sig,
@@ -438,15 +470,16 @@ const (
 // the chain (bootctl's convention).
 const systemdBootEFI = "usr/lib/systemd/boot/efi/systemd-bootx64.efi"
 
-// EnrollDir holds, in the tree, the files that enroll the product's keys,
-// and dbx.auth, the dbx of the version, when it revokes UKIs: NAME.auth,
-// the payload of the variable after its attributes.
+// EnrollDir holds, in the tree, the writes signed offline (signedwrites.go):
+// NAME.auth, the payload of the variable after its attributes, for PK, KEK,
+// db and, when the version revokes UKIs, dbx; db-N.auth, the lists of db
+// before.
 const EnrollDir = "usr/lib/osixia-atoll/secureboot"
 
 func enrollmentFiles(enrollments []Enrollment) []treeFile {
 	var files []treeFile
 	for _, e := range enrollments {
-		files = append(files, treeFile{Path: EnrollDir + "/" + e.Name + ".auth", Content: string(e.Payload)})
+		files = append(files, treeFile{Path: EnrollDir + "/" + e.file, Content: string(e.Payload)})
 	}
 	return files
 }

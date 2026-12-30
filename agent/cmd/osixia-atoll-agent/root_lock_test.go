@@ -218,6 +218,10 @@ func (f *fakeRoot) signed() map[int]rootSlot {
 // measuredLog is a log of the measurements of a start with dbx, and PCR 7
 // as it ends.
 func measuredLog(dbx []byte) ([]byte, []byte) {
+	return measuredLogOf([]byte("db-list"), dbx, nil)
+}
+
+func measuredLogOf(db, dbx []byte, authorities [][]byte) ([]byte, []byte) {
 	var b bytes.Buffer
 	w := func(v any) { binary.Write(&b, binary.LittleEndian, v) }
 	spec := []byte("Spec ID Event03\x00")
@@ -233,10 +237,10 @@ func measuredLog(dbx []byte) ([]byte, []byte) {
 	w(uint32(len(spec)))
 	b.Write(spec)
 	var pcr [32]byte
-	add := func(data []byte) {
+	add := func(kind uint32, data []byte) {
 		sum := sha256.Sum256(data)
 		w(uint32(7))
-		w(uint32(0x80000001))
+		w(kind)
 		w(uint32(1))
 		w(uint16(0x000b))
 		b.Write(sum[:])
@@ -255,8 +259,12 @@ func measuredLog(dbx []byte) ([]byte, []byte) {
 		return append(v, value...)
 	}
 	imageDB := []byte{0xcb, 0xb2, 0x19, 0xd7, 0x3a, 0x3d, 0x96, 0x45, 0xa3, 0xbc, 0xda, 0xd0, 0x0e, 0x67, 0x65, 0x6f}
-	add(variable(imageDB, "db", []byte("db-list")))
-	add(variable(imageDB, "dbx", dbx))
+	add(0x80000001, variable(imageDB, "db", db))
+	add(0x80000001, variable(imageDB, "dbx", dbx))
+	add(4, []byte{0, 0, 0, 0})
+	for _, a := range authorities {
+		add(0x800000e0, variable(imageDB, "db", a))
+	}
 	return b.Bytes(), pcr[:]
 }
 
@@ -285,6 +293,11 @@ func setStart(t *testing.T, s diskSeal, dbx []byte) []byte {
 	os.WriteFile(s.locks.pcr7, []byte(strings.ToUpper(hex.EncodeToString(pcr))+"\n"), 0o644)
 	writeDBX(s, dbx)
 	return pcr
+}
+
+// updateDBX is a change of dbx alone.
+func updateDBX(ctx context.Context, s diskSeal, dbx []byte, write func([]byte) error) error {
+	return s.changeStart(ctx, "dbx", func(m *bootchain.Measured) { m.DBX = dbx }, func() error { return write(dbx) })
 }
 
 func writeDBX(s diskSeal, dbx []byte) error {
@@ -441,14 +454,14 @@ func TestPolicyKeyRotation(t *testing.T) {
 	_, old, _ := s.runningPolicyKey()
 	block, _ := pem.Decode(testPCRPublic(t))
 	key := block.Bytes
-	if err := s.bindRootToPolicyKey(context.Background(), key); err != nil {
+	if err := s.bindRootToImage(context.Background(), key, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if len(f.signed()) != 2 {
 		t.Fatalf("%+v", f.slots)
 	}
 	// Again: nothing more.
-	s.bindRootToPolicyKey(context.Background(), key)
+	s.bindRootToImage(context.Background(), key, nil, nil)
 	if len(f.signed()) != 2 {
 		t.Fatalf("%+v", f.slots)
 	}
@@ -481,12 +494,12 @@ func TestPolicyKeyRotation(t *testing.T) {
 func TestRotationAndDBXOneAtATime(t *testing.T) {
 	s, f := rootFixture(t)
 	block, _ := pem.Decode(testPCRPublic(t))
-	f.tokens[20] = string(bootchain.NextJSON(bootchain.NextLock{Slot: 3, PCR7: bootchain.Digest(nil), DBX: bootchain.Digest(nil)}))
-	if err := s.bindRootToPolicyKey(context.Background(), block.Bytes); err == nil {
+	f.tokens[20] = string(bootchain.NextJSON(bootchain.NextLock{Slot: 3, PCR7: bootchain.Digest(nil), DB: bootchain.Digest(nil), DBX: bootchain.Digest(nil)}))
+	if err := s.bindRootToImage(context.Background(), block.Bytes, nil, nil); err == nil {
 		t.Fatal("bound while dbx waits")
 	}
 	delete(f.tokens, 20)
-	s.bindRootToPolicyKey(context.Background(), block.Bytes)
+	s.bindRootToImage(context.Background(), block.Bytes, nil, nil)
 	if err := updateDBX(context.Background(), s, []byte("new"), func([]byte) error { return nil }); err == nil {
 		t.Fatal("dbx while a key changes")
 	}

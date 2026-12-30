@@ -113,17 +113,102 @@ func Product(dir string, dbx string) (Keys, error) {
 		name string
 		to   *string
 	}{{"PK", &k.PK}, {"KEK", &k.KEK}, {"db", &k.DB}} {
-		b, err := os.ReadFile(filepath.Join(dir, v.name+".auth"))
+		list, err := readEnrolled(filepath.Join(dir, v.name+".auth"))
 		if err != nil {
 			return Keys{}, err
-		}
-		list, err := EnrolledList(b)
-		if err != nil {
-			return Keys{}, fmt.Errorf("%s.auth: %w", v.name, err)
 		}
 		*v.to = Digest(list)
 	}
 	return k, nil
+}
+
+func readEnrolled(path string) ([]byte, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	list, err := EnrolledList(b)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", filepath.Base(path), err)
+	}
+	return list, nil
+}
+
+// DBWrite is a signed write of db of the enrollment files: its file and its
+// list.
+type DBWrite struct {
+	File string
+	List []byte
+}
+
+// maxDBWrites bounds them (system-builder, MaxDBLists).
+const maxDBWrites = 8
+
+// DBWrites are the writes of db of the enrollment files of dir: the lists
+// the product had before, the oldest first (db-1.auth…), then db.auth, the
+// one of this version. A computer has one of them, whatever the versions it
+// went through (ARCHITECTURE.md 6.0.1, « Remplacement de db »).
+func DBWrites(dir string) ([]DBWrite, error) {
+	var writes []DBWrite
+	for n := 1; ; n++ {
+		file := filepath.Join(dir, "db-"+strconv.Itoa(n)+".auth")
+		list, err := readEnrolled(file)
+		if errors.Is(err, os.ErrNotExist) {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		if n >= maxDBWrites {
+			return nil, errors.New("too many lists of db")
+		}
+		writes = append(writes, DBWrite{file, list})
+	}
+	file := filepath.Join(dir, "db.auth")
+	list, err := readEnrolled(file)
+	if err != nil {
+		return nil, err
+	}
+	return append(writes, DBWrite{file, list}), nil
+}
+
+// certX509 is EFI_CERT_X509_GUID.
+var certX509 = []byte{0xa1, 0x59, 0xc0, 0xa5, 0xe4, 0x94, 0xa7, 0x4a, 0x87, 0xb5, 0xab, 0x15, 0x5c, 0x2b, 0xf0, 0x72}
+
+// DBEntries are the entries (EFI_SIGNATURE_DATA: an owner, then a
+// certificate) of a value of db, which holds certificates alone.
+func DBEntries(db []byte) ([][]byte, error) {
+	var entries [][]byte
+	for len(db) > 0 {
+		if len(db) < 28 {
+			return nil, errors.New("db: short list")
+		}
+		size, header, entry := binary.LittleEndian.Uint32(db[16:]), binary.LittleEndian.Uint32(db[20:]), binary.LittleEndian.Uint32(db[24:])
+		if !bytes.Equal(db[:16], certX509) || header != 0 || entry <= 16 || size < 28+entry || uint64(size) > uint64(len(db)) || (size-28)%entry != 0 {
+			return nil, errors.New("db: not a list of certificates")
+		}
+		for at := uint32(28); at < size; at += entry {
+			if _, err := x509.ParseCertificate(db[at+16 : at+entry]); err != nil {
+				return nil, fmt.Errorf("db: %w", err)
+			}
+			entries = append(entries, db[at:at+entry])
+		}
+		db = db[size:]
+	}
+	return entries, nil
+}
+
+// HasEntry tells whether entry is one of entries.
+func HasEntry(entries [][]byte, entry []byte) bool {
+	return slices.ContainsFunc(entries, func(e []byte) bool { return bytes.Equal(e, entry) })
+}
+
+// EntryCert is the certificate of an entry of db.
+func EntryCert(entry []byte) (*x509.Certificate, error) {
+	if len(entry) <= 16 {
+		return nil, errors.New("db: short entry")
+	}
+	return x509.ParseCertificate(entry[16:])
 }
 
 // TokenJSON is the token of k, bound to no key slot, for cryptsetup token
@@ -165,10 +250,14 @@ type Header struct {
 	// SignedLocks: the TPM locks bound to PCR 7 and to the signed policy
 	// of PCR 11, with the public key of that policy.
 	SignedLocks []SignedLock
-	// Next: the locks bound beforehand to the PCR 7 a change of dbx will
-	// give (NextToken), NextTokens their tokens.
+	// Next: the locks bound beforehand to the PCR 7 a change of db, of dbx
+	// or of the loader will give (NextToken), NextTokens their tokens.
 	Next       []NextLock
 	NextTokens []int
+	// Signers: while UKIs signed by two keys are there, what each signed
+	// lock opens for (SignerToken), SignerTokens their tokens.
+	Signers      []SignerLock
+	SignerTokens []int
 }
 
 // SignedLock is a TPM lock bound to PCR 7 and to the signed policy of PCR
@@ -182,12 +271,38 @@ type SignedLock struct {
 const NextToken = "osixia-atoll-next-pcr7"
 
 // NextLock is a lock of root bound beforehand to the value PCR 7 will
-// have once dbx changes (ARCHITECTURE.md 6.0.1, « Liaison au TPM »): its
-// key slot, that value and the digest of that dbx, in hexadecimal.
+// have once db, dbx or the loader changes (ARCHITECTURE.md 6.0.1, « Liaison
+// au TPM »): its key slot, that value and the digests of the db and dbx of
+// then, in hexadecimal.
 type NextLock struct {
 	Slot int    `json:"slot"`
 	PCR7 string `json:"pcr7"`
+	DB   string `json:"db"`
 	DBX  string `json:"dbx"`
+}
+
+// SignerToken is the type of the token of a SignerLock.
+const SignerToken = "osixia-atoll-signer-pcr7"
+
+// SignerLock notes, while the EFI partition has UKIs signed by two db keys,
+// whose PCR 7 differs, for which a signed lock of root is bound: its key
+// slot, that value, and the digest of the entry of db that allows the UKI,
+// in hexadecimal.
+type SignerLock struct {
+	Slot   int    `json:"slot"`
+	PCR7   string `json:"pcr7"`
+	Signer string `json:"signer"`
+}
+
+// SignerJSON is the token of l, bound to no key slot, for cryptsetup token
+// import.
+func SignerJSON(l SignerLock) []byte {
+	b, _ := json.Marshal(struct {
+		Type     string   `json:"type"`
+		Keyslots []string `json:"keyslots"`
+		SignerLock
+	}{SignerToken, []string{}, l})
+	return b
 }
 
 // NextJSON is the token of l, bound to no key slot, for cryptsetup token
@@ -300,9 +415,11 @@ func ParseHeader(b []byte) (Header, error) {
 			PolicyKey  []byte `json:"tpm2_pubkey"`
 			SRK        []byte `json:"tpm2_srk"`
 			Keys
-			// Of a NextLock (its dbx is Keys.DBX) or a ClearedLock.
-			Slot *int   `json:"slot"`
-			PCR7 string `json:"pcr7"`
+			// Of a NextLock (its db and dbx are those of Keys), a SignerLock
+			// or a ClearedLock.
+			Slot   *int   `json:"slot"`
+			PCR7   string `json:"pcr7"`
+			Signer string `json:"signer"`
 		} `json:"tokens"`
 		Keyslots map[string]json.RawMessage `json:"keyslots"`
 	}
@@ -343,11 +460,21 @@ func ParseHeader(b []byte) (Header, error) {
 			if err != nil || n < 0 || n > 31 {
 				return Header{}, fmt.Errorf("token %q", id)
 			}
-			if t.Slot == nil || *t.Slot < 0 || *t.Slot > 31 || !hexDigest.MatchString(t.PCR7) || !hexDigest.MatchString(t.DBX) {
+			if t.Slot == nil || *t.Slot < 0 || *t.Slot > 31 || !hexDigest.MatchString(t.PCR7) || !hexDigest.MatchString(t.DB) || !hexDigest.MatchString(t.DBX) {
 				return Header{}, errors.New("next PCR 7 token: not a key slot and digests")
 			}
 			h.NextTokens = append(h.NextTokens, n)
-			h.Next = append(h.Next, NextLock{Slot: *t.Slot, PCR7: t.PCR7, DBX: t.DBX})
+			h.Next = append(h.Next, NextLock{Slot: *t.Slot, PCR7: t.PCR7, DB: t.DB, DBX: t.DBX})
+		case SignerToken:
+			n, err := strconv.Atoi(id)
+			if err != nil || n < 0 || n > 31 {
+				return Header{}, fmt.Errorf("token %q", id)
+			}
+			if t.Slot == nil || *t.Slot < 0 || *t.Slot > 31 || !hexDigest.MatchString(t.PCR7) || !hexDigest.MatchString(t.Signer) {
+				return Header{}, errors.New("signer token: not a key slot and digests")
+			}
+			h.SignerTokens = append(h.SignerTokens, n)
+			h.Signers = append(h.Signers, SignerLock{Slot: *t.Slot, PCR7: t.PCR7, Signer: t.Signer})
 		case "systemd-tpm2":
 			if t.PCRs == nil {
 				continue

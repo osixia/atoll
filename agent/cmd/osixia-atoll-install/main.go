@@ -482,7 +482,7 @@ func install(ctx context.Context, w *window, cmdline string) error {
 		// The product's keys last, once the disk is ready: the firmware
 		// leaves Setup mode, and the next start is under Secure Boot. A
 		// failure leaves the provisional lock, which the first start says.
-		if err := systemChain.enrollKeys(); err != nil {
+		if err := systemChain.enrollKeys(systemChain.versionDB()); err != nil {
 			say("Secure Boot keys not enrolled: %v", err)
 			if org != nil && org.Plan.GetStrengthenedChain() {
 				return written(chainLateStop(err))

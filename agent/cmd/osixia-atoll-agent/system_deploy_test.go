@@ -164,19 +164,27 @@ func TestSystemUKI(t *testing.T) {
 		copy(image[512*(i+1):], section.data)
 	}
 	manifest := installmedia.Manifest{Version: "2", OS: "osixia-atoll"}
+	parsed, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	certs := []*x509.Certificate{parsed}
 	raw := write("raw.efi", image)
 	signed := filepath.Join(dir, "signed.efi")
 	if out, err := exec.CommandContext(t.Context(), tool, "sign", "--certificate="+cert, "--private-key="+private, "--output="+signed, raw).CombinedOutput(); err != nil {
 		t.Fatal(err, string(out))
 	}
-	if err := verifySystemUKI(signed, cert, manifest, "b"); err != nil {
+	if err := verifySystemUKI(signed, certs, manifest, "b"); err != nil {
 		t.Fatal(err)
 	}
-	if err := verifySystemUKI(signed, cert, manifest, "a"); err == nil {
+	if err := verifySystemUKI(signed, certs, manifest, "a"); err == nil {
 		t.Fatal("wrong slot accepted")
 	}
-	if err := verifySystemUKI(raw, cert, manifest, "b"); err == nil {
+	if err := verifySystemUKI(raw, certs, manifest, "b"); err == nil {
 		t.Fatal("unsigned UKI accepted")
+	}
+	if err := verifySystemUKI(signed, nil, manifest, "b"); err == nil {
+		t.Fatal("accepted without a key")
 	}
 	data, err := os.ReadFile(signed)
 	if err != nil {
@@ -184,7 +192,7 @@ func TestSystemUKI(t *testing.T) {
 	}
 	for _, offset := range []int{88 + 144, 512 * 3, len(data) - 16} {
 		data[offset] ^= 1
-		if err := verifySystemUKI(write("altered.efi", data), cert, manifest, "b"); err == nil {
+		if err := verifySystemUKI(write("altered.efi", data), certs, manifest, "b"); err == nil {
 			t.Fatalf("tampering at %d not detected", offset)
 		}
 		data[offset] ^= 1

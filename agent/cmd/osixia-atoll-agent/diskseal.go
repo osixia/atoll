@@ -596,8 +596,9 @@ func (s diskSeal) header(ctx context.Context, dev string) (bootchain.Header, err
 }
 
 // productKeysOnly tells whether Secure Boot is active with the product's
-// keys alone: PK, KEK and db each exactly the list the tree enrolls, and
-// otherwise why not, in words for the journal.
+// keys alone: PK and KEK each exactly the list the tree enrolls, db one of
+// the lists the product has had, or certificates of theirs alone
+// (db_update.go); otherwise why not, in words for the journal.
 func (s diskSeal) productKeysOnly() (bool, string) {
 	if v, err := s.efivar("SecureBoot", efiGlobal); err != nil || !bytes.Equal(v, []byte{1}) {
 		return false, "Secure Boot inactive"
@@ -605,15 +606,22 @@ func (s diskSeal) productKeysOnly() (bool, string) {
 	if v, err := s.efivar("SetupMode", efiGlobal); err != nil || !bytes.Equal(v, []byte{0}) {
 		return false, "firmware in Setup mode"
 	}
-	for _, v := range [][2]string{{"PK", efiGlobal}, {"KEK", efiGlobal}, {"db", efiImageDB}} {
-		want, err := enrolledList(filepath.Join(s.enroll, v[0]+".auth"))
+	for _, name := range []string{"PK", "KEK"} {
+		want, err := enrolledList(filepath.Join(s.enroll, name+".auth"))
 		if err != nil {
-			return false, fmt.Sprintf("enrollment file of %s: %v", v[0], err)
+			return false, fmt.Sprintf("enrollment file of %s: %v", name, err)
 		}
-		got, err := s.efivar(v[0], v[1])
+		got, err := s.efivar(name, efiGlobal)
 		if err != nil || !bytes.Equal(got, want) {
-			return false, "other Secure Boot keys (" + v[0] + ")"
+			return false, "other Secure Boot keys (" + name + ")"
 		}
+	}
+	writes, err := bootchain.DBWrites(s.enroll)
+	if err != nil {
+		return false, fmt.Sprintf("enrollment files of db: %v", err)
+	}
+	if db, err := s.efivar("db", efiImageDB); err != nil || !productDB(writes, db) {
+		return false, "other Secure Boot keys (db)"
 	}
 	return true, ""
 }

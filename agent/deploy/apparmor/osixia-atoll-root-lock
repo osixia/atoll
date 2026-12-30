@@ -48,6 +48,9 @@ profile osixia-atoll-root-lock flags=(complain, attach_disconnected) {
   /sysroot/ostree/{,**} r,
   /sysroot/boot/{,**} r,
   /run/ostree/{,**} r,
+  # The loader and the UKIs of the EFI partition, whose signer PCR 7 measures.
+  /efi/ r,
+  /efi/EFI/{,**} r,
   # The key of the policy of the prepared UKI, given to systemd-cryptenroll.
   owner /tmp/osixia-atoll-pcr-public-*.pem rw,
   # The measures of the TPM, root and its partition.
@@ -70,7 +73,7 @@ profile osixia-atoll-root-lock flags=(complain, attach_disconnected) {
   /dev/dm-[0-9]* r,
   /dev/{sd[a-z]*,vd[a-z]*,nvme[0-9]*,mmcblk[0-9]*} rwk,
 
-  # Neither the variables of the firmware, nor the vaults, nor the spaces,
-  # nor a shell: what no rule above gives is noted now and refused once the
+  # Neither the variables of the firmware written, nor the vaults, nor the
+  # spaces, nor a shell: what no rule above gives is noted now and refused once the
   # profile is enforced.
 }

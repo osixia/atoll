@@ -21,10 +21,8 @@ import (
 // systemd-pcrextend the phase enter-initrd), and puts the signature
 // (.pcrsig) and the public key (.pcrpkey) in the UKI. osixia-atoll-agent
 // binds root to PCR 7 and to this policy: the TPM gives root's key to a
-// UKI the key signed, in its initramfs alone. Kept like db: keygen makes a
-// development one beside the Secure Boot keys; Osixia's and an
-// organization's are kept in hardware modules, the build only reads the
-// files it is given.
+// UKI the key signed, in its initramfs alone. Kept like db, which the build
+// reads: keygen makes one beside the Secure Boot keys.
 const (
 	// PCRKeyName is the private key in the directory of the Secure Boot
 	// keys, PCRPublicName its public part.

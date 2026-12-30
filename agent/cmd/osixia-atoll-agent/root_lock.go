@@ -34,18 +34,25 @@ import (
 // adds the lock a change will need before the change takes effect, and
 // wipes the old one after.
 //
-//   - A change of dbx (updateDBX): the value PCR 7 will have is foreseen
-//     from the log of the measurements of this start (bootchain.NextPCR7),
-//     a lock bound to it and to the same signed policy of PCR 11 noted
-//     in a token (bootchain.NextLock), then added, and only then may dbx
-//     be written; not foreseen, the change is refused. At the first start
-//     with that PCR 7, the other locks go (settleRootLocks).
+//   - A change of dbx, of db or of the loader (changeStart): the value PCR
+//     7 will have is foreseen from the log of the measurements of this
+//     start (bootchain.ReadStart), a lock bound to it and to the same signed
+//     policy of PCR 11 noted in a token (bootchain.NextLock), then added,
+//     and only then may the change be made; not foreseen, it is refused. At
+//     the first start with that PCR 7, the other locks go (settleRootLocks).
+//     One at a time, and while all the UKIs of the EFI partition open root
+//     by the same lock.
 //   - A new key of the PCR 11 policy (bindRootToPreparedUKI): a lock bound
 //     to PCR 7 and to the new public key is added before the UKI that
 //     carries it goes to the EFI partition; the lock of the old key goes
 //     at a start under the new one once no UKI of the EFI partition
 //     carries the old key, so that going back to the version before still
 //     opens root while it is there.
+//   - A UKI signed by another key of db than the running one: PCR 7
+//     measures which key allowed it. The lock added before it goes to the
+//     EFI partition is bound to the PCR 7 of its start; what each lock is
+//     for is noted (bootchain.SignerLock), and a lock goes once no UKI
+//     there needs it (settleSigners).
 
 // rootKeyFile is the key of root, in root: 32 random bytes, readable by
 // root alone, carried by OSTree with the rest of /etc.
@@ -56,8 +63,11 @@ const rootKeyFile = "/etc/cryptsetup-keys.d/osixia-atoll-root.key"
 type rootLocks struct {
 	key  string
 	boot string
-	log  string // the log of the measurements of this start
-	pcr7 string // PCR 7 in its SHA-256 bank, as the kernel gives it
+	// loader is systemd-boot on the EFI partition, started by the firmware
+	// (loader_update.go).
+	loader string
+	log    string // the log of the measurements of this start
+	pcr7   string // PCR 7 in its SHA-256 bank, as the kernel gives it
 	// flock: the lock taken across the processes that change the locks of
 	// root (the sealing before the agent, osixia-atoll-root-lock.service,
 	// osixia-atoll-dbx.service); none in the tests.
@@ -65,7 +75,7 @@ type rootLocks struct {
 }
 
 func newRootLocks() rootLocks {
-	return rootLocks{key: rootKeyFile, boot: bootDir,
+	return rootLocks{key: rootKeyFile, boot: bootDir, loader: bootLoader,
 		log: "/sys/kernel/security/tpm0/binary_bios_measurements", pcr7: "/sys/class/tpm/tpm0/pcr-sha256/7",
 		flock: "/run/osixia-atoll-root.lock"}
 }
@@ -197,18 +207,44 @@ func readBounded(path string, max int64) ([]byte, error) {
 	return b, nil
 }
 
-// foresee is the value PCR 7 will have with dbx at the next start, and
-// the dbx this start measured.
-func (s diskSeal) foresee(dbx []byte) (pcr7, measured []byte, err error) {
+// start is what this start measured in PCR 7, from its log checked against
+// PCR 7 as it is.
+func (s diskSeal) start() (*bootchain.StartLog, error) {
 	now, err := s.readPCR7()
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	events, err := readBounded(s.locks.log, bootchain.MaxEventLog)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	return bootchain.NextPCR7(events, now, dbx)
+	return bootchain.ReadStart(events, now)
+}
+
+// next is what a start would measure now, db, dbx and the loader as they
+// are, its UKI signed by the key of the running one. Of the loader, nothing
+// is read while the product has had one db alone.
+func (s diskSeal) next(started *bootchain.StartLog) (bootchain.Measured, error) {
+	m := started.Measured
+	var err error
+	if m.DBX, err = s.liveDBX(); err != nil {
+		return m, err
+	}
+	if m.DB, err = s.efivar("db", efiImageDB); err != nil {
+		return m, err
+	}
+	if several, err := s.severalDB(); err != nil || !several || s.locks.loader == "" {
+		return m, err
+	}
+	if len(started.Authorities) == 0 {
+		return m, errors.New("no image allowed by db at this start")
+	}
+	loader, err := s.signerOf(s.locks.loader)
+	if err != nil {
+		return m, err
+	}
+	m.Authorities = bootchain.Authorities(loader, started.Authorities[len(started.Authorities)-1])
+	return m, nil
 }
 
 // liveDBX is dbx as the firmware has it now, empty when absent.
@@ -224,48 +260,58 @@ func signedSlot(h bootchain.Header, slot int) bool {
 	return slices.ContainsFunc(h.SignedLocks, func(l bootchain.SignedLock) bool { return l.Slot == slot })
 }
 
-// updateDBX is the only way dbx changes on our ISO: root bound to the PCR
-// 7 the next start will have with dbx, then dbx written by write, whole,
-// never appended, for the firmware to keep the list bound, then
-// what the firmware keeps read back and, when it differs, root bound to
-// that one before anything else. Refused, dbx left as it is, when PCR 7
-// cannot be foreseen.
-func updateDBX(ctx context.Context, s diskSeal, dbx []byte, write func([]byte) error) error {
+// changeStart is the only way what PCR 7 measures changes on our ISO, dbx,
+// db (each written whole, never appended, for the firmware to keep the list
+// bound) or the loader: root bound to the
+// PCR 7 the next start will have with it, then the change made by write,
+// then what is there read back and, when it differs, root bound to that
+// before anything else. Refused, nothing changed, when PCR 7 cannot be
+// foreseen.
+func (s diskSeal) changeStart(ctx context.Context, what string, change func(*bootchain.Measured), write func() error) error {
 	unlock, err := s.lockRoot()
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	if err := s.bindNextPCR7(ctx, dbx); err != nil {
-		return fmt.Errorf("dbx update refused: %w", err)
-	}
-	if err := write(dbx); err != nil {
-		return err
-	}
-	live, err := s.liveDBX()
-	if err != nil {
-		return err
-	}
-	if bytes.Equal(live, dbx) {
-		return nil
-	}
-	log.Printf("TPM lock of root: dbx kept otherwise by the firmware, bound again")
-	return s.bindNextPCR7(ctx, live)
-}
-
-// bindNextPCR7 adds to root, by its key, a lock bound to the PCR 7 the
-// next start will have with dbx and to the signed policy of PCR 11 of the
-// running tree, first noted in a token, then wipes the locks foreseen for
-// another dbx. Refused while a key of the policy changes, or while
-// another dbx waits for a restart.
-func (s diskSeal) bindNextPCR7(ctx context.Context, dbx []byte) error {
 	dev, h, err := s.boundRoot(ctx)
 	if err != nil {
-		return err
+		return fmt.Errorf("%s update refused: %w", what, err)
 	}
 	if dev == "" {
-		return nil // root not encrypted: nothing bound to PCR 7
+		return write() // root not encrypted: nothing bound to PCR 7
 	}
+	started, err := s.start()
+	if err != nil {
+		return fmt.Errorf("%s update refused: %w", what, err)
+	}
+	want := started.Measured
+	change(&want)
+	if err := s.bindNext(ctx, dev, h, started, want, what); err != nil {
+		return fmt.Errorf("%s update refused: %w", what, err)
+	}
+	if err := write(); err != nil {
+		return err
+	}
+	live, err := s.next(started)
+	if err != nil {
+		return err
+	}
+	if live.Equal(want) {
+		return nil
+	}
+	log.Printf("TPM lock of root: %s kept otherwise by the firmware, bound again", what)
+	if h, err = s.header(ctx, dev); err != nil {
+		return err
+	}
+	return s.bindNext(ctx, dev, h, started, live, what)
+}
+
+// bindNext adds to root, by its key, a lock bound to the PCR 7 the next
+// start will have when it measures want, and to the signed policy of PCR 11
+// of the running tree, first noted in a token, then wipes the locks
+// foreseen for another. Refused while a key of the policy or of db changes,
+// or while another change waits for a restart.
+func (s diskSeal) bindNext(ctx context.Context, dev string, h bootchain.Header, started *bootchain.StartLog, wanted bootchain.Measured, what string) error {
 	path, running, err := s.runningPolicyKey()
 	if err != nil {
 		return err
@@ -275,16 +321,19 @@ func (s diskSeal) bindNextPCR7(ctx context.Context, dbx []byte) error {
 			return errors.New("a new key of the PCR 11 policy waits for a restart")
 		}
 	}
-	pcr7, measured, err := s.foresee(dbx)
+	if len(h.Signers) != 0 {
+		return errors.New("UKIs signed by two keys are on the EFI partition")
+	}
+	pcr7, err := started.PCR7(wanted)
 	if err != nil {
 		return err
 	}
-	live, err := s.liveDBX()
+	live, err := s.next(started)
 	if err != nil {
 		return err
 	}
-	if !bytes.Equal(live, measured) && !bytes.Equal(live, dbx) {
-		return errors.New("another dbx waits for a restart")
+	if !live.Equal(started.Measured) && !live.Equal(wanted) {
+		return errors.New("another change of what starts waits for a restart")
 	}
 	want := hex.EncodeToString(pcr7)
 	now, err := s.readPCR7()
@@ -292,44 +341,50 @@ func (s diskSeal) bindNextPCR7(ctx context.Context, dbx []byte) error {
 		return err
 	}
 	if want != hex.EncodeToString(now) && !slices.ContainsFunc(h.Next, func(n bootchain.NextLock) bool { return n.PCR7 == want && signedSlot(h, n.Slot) }) {
-		// Noted before it is added, in the slot cryptsetup gives it, the
-		// first free one: after a power cut between the two the note alone
-		// is there, dropped at the next start. A lock without its note
-		// would stay for good, and systemd-cryptenroll adds no other of
-		// the same policy.
 		unused := func(n bootchain.NextLock) bool { return !signedSlot(h, n.Slot) }
 		if err := s.wipeNext(ctx, dev, h, unused); err != nil {
 			return err
 		}
-		slot := 0
-		for slices.Contains(h.Keyslots, slot) {
-			slot++
+		note := func(slot int) []byte {
+			return bootchain.NextJSON(bootchain.NextLock{Slot: slot, PCR7: want, DB: bootchain.Digest(wanted.DB), DBX: bootchain.Digest(wanted.DBX)})
 		}
-		if _, err := s.run(ctx, bootchain.NextJSON(bootchain.NextLock{Slot: slot, PCR7: want, DBX: bootchain.Digest(dbx)}),
-			"cryptsetup", "token", "import", "--json-file", "-", dev); err != nil {
-			return err
-		}
-		_, err := s.run(ctx, nil, "systemd-cryptenroll", "--unlock-key-file="+s.locks.key, "--tpm2-device=auto",
-			"--tpm2-pcrs="+strconv.Itoa(sealPCR)+":sha256="+want, "--tpm2-public-key="+path, "--tpm2-public-key-pcrs="+strconv.Itoa(policyPCR), dev)
-		var herr error
-		if h, herr = s.header(ctx, dev); err == nil {
-			err = herr
-		}
-		if err == nil && !signedSlot(h, slot) {
-			err = errors.New("no lock added")
-		}
-		if err != nil {
-			if herr == nil {
+		if h, err = s.addNotedLock(ctx, dev, h, note, want, path); err != nil {
+			if h, herr := s.header(ctx, dev); herr == nil {
 				err = errors.Join(err, s.wipeNext(ctx, dev, h, unused))
 			}
 			return err
 		}
-		log.Printf("TPM lock of root: bound beforehand to the PCR %d of the next dbx", sealPCR)
+		log.Printf("TPM lock of root: bound beforehand to the PCR %d of the next %s", sealPCR, what)
 	}
 	if h, err = s.header(ctx, dev); err != nil {
 		return err
 	}
 	return s.wipeNext(ctx, dev, h, func(n bootchain.NextLock) bool { return n.PCR7 != want && n.PCR7 != hex.EncodeToString(now) })
+}
+
+// addNotedLock adds to root, by its key, a lock bound to the value pcr7 of
+// PCR 7 and to the policy of PCR 11 of the public key at path. Its note is
+// written before it, with the slot cryptsetup gives it, the first free one:
+// after a power cut between the two the note alone is there, dropped at the
+// next start. A lock without its note would stay for good, and
+// systemd-cryptenroll adds no other of the same policy.
+func (s diskSeal) addNotedLock(ctx context.Context, dev string, h bootchain.Header, note func(slot int) []byte, pcr7, path string) (bootchain.Header, error) {
+	slot := 0
+	for slices.Contains(h.Keyslots, slot) {
+		slot++
+	}
+	if _, err := s.run(ctx, note(slot), "cryptsetup", "token", "import", "--json-file", "-", dev); err != nil {
+		return h, err
+	}
+	if _, err := s.run(ctx, nil, "systemd-cryptenroll", "--unlock-key-file="+s.locks.key, "--tpm2-device=auto",
+		"--tpm2-pcrs="+strconv.Itoa(sealPCR)+":sha256="+pcr7, "--tpm2-public-key="+path, "--tpm2-public-key-pcrs="+strconv.Itoa(policyPCR), dev); err != nil {
+		return h, err
+	}
+	h, err := s.header(ctx, dev)
+	if err == nil && !signedSlot(h, slot) {
+		err = errors.New("no lock added")
+	}
+	return h, err
 }
 
 // wipeNext wipes the locks bound beforehand that drop says will never
@@ -354,11 +409,11 @@ func (s diskSeal) wipeNext(ctx context.Context, dev string, h bootchain.Header, 
 
 // settleRootLocks, at each start, root bound to the signed UKI, wipes the
 // locks no start will open any more. Started with a PCR 7 bound
-// beforehand: the other locks, then the tokens. dbx back as this start
-// measured it (its change failed or did not happen): the locks bound
-// beforehand. Under a key of the PCR 11 policy: the locks of the other
-// keys that no UKI of the EFI partition carries. Anything not read keeps
-// every lock.
+// beforehand: the other locks, then the tokens. db, dbx and the loader as
+// this start measured them (their change failed or did not happen): the
+// locks bound beforehand. UKIs signed by two keys: settleSigners. Under a
+// key of the PCR 11 policy: the locks of the other keys that no UKI of the
+// EFI partition carries. Anything not read keeps every lock.
 func (s diskSeal) settleRootLocks(ctx context.Context, dev string, h bootchain.Header) (bootchain.Header, error) {
 	unlock, err := s.lockRoot()
 	if err != nil {
@@ -387,24 +442,24 @@ func (s diskSeal) settleRootLocks(ctx context.Context, dev string, h bootchain.H
 					return h, err
 				}
 			}
-			log.Printf("TPM lock of root: started with the new dbx, the lock of the PCR %d before wiped", sealPCR)
+			log.Printf("TPM lock of root: started with the change foreseen, the lock of the PCR %d before wiped", sealPCR)
 		} else {
-			_, measured, err := s.foresee(nil)
+			started, err := s.start()
 			if err != nil {
 				return h, err
 			}
-			live, err := s.liveDBX()
+			live, err := s.next(started)
 			if err != nil {
 				return h, err
 			}
-			if !bytes.Equal(live, measured) {
-				return h, nil // a dbx waits for the next start
+			if !live.Equal(started.Measured) {
+				return h, nil // a change waits for the next start
 			}
 			// None of them is bound to this PCR 7 (at < 0): all go.
 			if err := s.wipeNext(ctx, dev, h, func(bootchain.NextLock) bool { return true }); err != nil {
 				return h, err
 			}
-			log.Printf("TPM lock of root: dbx unchanged, the locks bound beforehand wiped")
+			log.Printf("TPM lock of root: nothing changed, the locks bound beforehand wiped")
 		}
 		next, err := s.header(ctx, dev)
 		if err != nil {
@@ -421,6 +476,11 @@ func (s diskSeal) settleRootLocks(ctx context.Context, dev string, h bootchain.H
 	_, running, err := s.runningPolicyKey()
 	if err != nil {
 		return h, err
+	}
+	if len(h.Signers) != 0 {
+		if h, err = s.settleSigners(ctx, dev, h, running); err != nil || len(h.Signers) != 0 {
+			return h, err
+		}
 	}
 	if !slices.ContainsFunc(h.SignedLocks, func(l bootchain.SignedLock) bool { return bytes.Equal(l.Key, running) }) {
 		return h, nil
@@ -458,19 +518,13 @@ func (s diskSeal) settleRootLocks(ctx context.Context, dev string, h bootchain.H
 // UKIs of the EFI partition carry, staged ones included; a file not read
 // fails it all, for no lock to go on a guess.
 func bootKeys(dir string) (map[string]bool, error) {
-	entries, err := os.ReadDir(dir)
+	files, err := bootImages(dir)
 	if err != nil {
 		return nil, err
 	}
-	if len(entries) > 64 {
-		return nil, errors.New("too many files on the EFI partition")
-	}
 	keys := map[string]bool{}
-	for _, e := range entries {
-		if !strings.HasSuffix(e.Name(), ".efi") && !strings.HasSuffix(e.Name(), ".pending") {
-			continue
-		}
-		key, err := ukiPolicyKey(filepath.Join(dir, e.Name()))
+	for _, file := range files {
+		key, err := ukiPolicyKey(file)
 		if err != nil {
 			return nil, err
 		}
@@ -479,6 +533,24 @@ func bootKeys(dir string) (map[string]bool, error) {
 		}
 	}
 	return keys, nil
+}
+
+// bootImages are the UKIs of the EFI partition, staged ones included.
+func bootImages(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	if len(entries) > 64 {
+		return nil, errors.New("too many files on the EFI partition")
+	}
+	var files []string
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".efi") || strings.HasSuffix(e.Name(), ".pending") {
+			files = append(files, filepath.Join(dir, e.Name()))
+		}
+	}
+	return files, nil
 }
 
 // ukiPolicyKey is the public key of the PCR 11 policy a UKI carries
@@ -544,31 +616,58 @@ func bindRootToPreparedSystem(ctx context.Context) error {
 }
 
 // bindRootToPreparedUKI, before the UKI of a prepared version goes to the
-// EFI partition, adds to root a lock for the key of the PCR 11 policy it
-// carries when root has none: checked again as the start will check it,
-// then bound to PCR 7 and to that key, by the key of root. Refused while
-// root has no key of its own or a change of dbx waits for a restart: the
-// UKI would not open root.
+// EFI partition, adds to root the lock its start will open when root has
+// none: for the key of the PCR 11 policy it carries, and for the PCR 7 the
+// db key that signed it gives. Checked again as the start will check it.
+// Refused while root has no key of its own or a change of what starts waits
+// for a restart: the UKI would not open root.
 func bindRootToPreparedUKI(ctx context.Context, m installmedia.Manifest, slot string) error {
 	uki, ok := m.UKIs[slot]
 	if !ok {
 		return errSystemUKI
 	}
+	s := newDiskSeal()
 	path := filepath.Join(systemUpdatePrepared, installmedia.UKIDir, uki.Name)
-	if err := verifySystemUKI(path, systemDB, m, slot); err != nil {
+	certs, err := s.startableCerts()
+	if err != nil {
 		return err
 	}
+	if err := verifySystemUKI(path, certs, m, slot); err != nil {
+		return err
+	}
+	return s.bindRootToUKI(ctx, path)
+}
+
+// bindRootToUKI adds to root the lock the start of the UKI at path will
+// open, by the key of root, when it has none.
+func (s diskSeal) bindRootToUKI(ctx context.Context, path string) error {
 	key, err := ukiPolicyKey(path)
 	if err != nil {
 		return err
 	}
-	return newDiskSeal().bindRootToPolicyKey(ctx, key)
+	var signer, running []byte
+	if several, err := s.severalDB(); err != nil {
+		return err
+	} else if several {
+		if signer, err = s.signerOf(path); err != nil {
+			return err
+		}
+		started, err := s.startedUKI(s.locks.boot)
+		if err != nil {
+			return fmt.Errorf("UKI of this start: %w", err)
+		}
+		if running, err = s.signerOf(started); err != nil {
+			return fmt.Errorf("UKI of this start: %w", err)
+		}
+	}
+	return s.bindRootToImage(ctx, key, signer, running)
 }
 
-// bindRootToPolicyKey adds to root a lock bound to PCR 7 and to the public
-// key of the PCR 11 policy key (DER), by the key of root, when it has
-// none.
-func (s diskSeal) bindRootToPolicyKey(ctx context.Context, key []byte) error {
+// bindRootToImage adds to root a lock bound to the public key of the PCR 11
+// policy key (DER) and to the PCR 7 of the start of a UKI allowed by the
+// entry signer of db, when it has none; running is the entry that allowed
+// the running one, both nil while the product has had one db alone.
+func (s diskSeal) bindRootToImage(ctx context.Context, key, signer, running []byte) error {
 	unlock, err := s.lockRoot()
 	if err != nil {
 		return err
@@ -594,11 +693,39 @@ func (s diskSeal) bindRootToPolicyKey(ctx context.Context, key []byte) error {
 	if key == nil {
 		return errors.New("UKI without the public key of the PCR 11 policy")
 	}
-	if slices.ContainsFunc(h.SignedLocks, func(l bootchain.SignedLock) bool { return bytes.Equal(l.Key, key) }) {
+	other := !bytes.Equal(signer, running)
+	hasLock := func(pcr7 string) bool {
+		return slices.ContainsFunc(h.SignedLocks, func(l bootchain.SignedLock) bool {
+			at := slices.IndexFunc(h.Signers, func(n bootchain.SignerLock) bool { return n.Slot == l.Slot })
+			if at < 0 {
+				return !other && bytes.Equal(l.Key, key)
+			}
+			return h.Signers[at].PCR7 == pcr7 && bytes.Equal(l.Key, key)
+		})
+	}
+	now := ""
+	if other || len(h.Signers) != 0 {
+		v, err := s.readPCR7()
+		if err != nil {
+			return err
+		}
+		now = hex.EncodeToString(v)
+	}
+	if !other && hasLock(now) {
 		return nil
 	}
 	if len(h.Next) != 0 {
-		return errors.New("a change of dbx waits for a restart")
+		return errors.New("a change of what starts waits for a restart")
+	}
+	want := now
+	if other {
+		pcr7, err := s.pcr7Of(signer, running)
+		if err != nil {
+			return err
+		}
+		if want = hex.EncodeToString(pcr7); hasLock(want) {
+			return nil
+		}
 	}
 	f, err := os.CreateTemp("", "osixia-atoll-pcr-public-*.pem")
 	if err != nil {
@@ -612,12 +739,132 @@ func (s diskSeal) bindRootToPolicyKey(ctx context.Context, key []byte) error {
 	if err != nil {
 		return err
 	}
-	if _, err := s.run(ctx, nil, "systemd-cryptenroll", "--unlock-key-file="+s.locks.key, "--tpm2-device=auto",
-		"--tpm2-pcrs="+strconv.Itoa(sealPCR), "--tpm2-public-key="+f.Name(), "--tpm2-public-key-pcrs="+strconv.Itoa(policyPCR), dev); err != nil {
+	if !other && len(h.Signers) == 0 {
+		if _, err := s.run(ctx, nil, "systemd-cryptenroll", "--unlock-key-file="+s.locks.key, "--tpm2-device=auto",
+			"--tpm2-pcrs="+strconv.Itoa(sealPCR), "--tpm2-public-key="+f.Name(), "--tpm2-public-key-pcrs="+strconv.Itoa(policyPCR), dev); err != nil {
+			return err
+		}
+		log.Printf("TPM lock of root: bound to a new key of the PCR %d policy", policyPCR)
+		return nil
+	}
+	// What each lock there is for is noted first: with one alone, the start
+	// of the UKI by the other key would not know it is still needed.
+	if h, err = s.wipeSigners(ctx, dev, h, func(n bootchain.SignerLock) bool { return !signedSlot(h, n.Slot) }); err != nil {
 		return err
 	}
-	log.Printf("TPM lock of root: bound to a new key of the PCR %d policy", policyPCR)
+	for _, l := range h.SignedLocks {
+		if slices.ContainsFunc(h.Signers, func(n bootchain.SignerLock) bool { return n.Slot == l.Slot }) {
+			continue
+		}
+		if _, err := s.run(ctx, bootchain.SignerJSON(bootchain.SignerLock{Slot: l.Slot, PCR7: now, Signer: bootchain.Digest(running)}),
+			"cryptsetup", "token", "import", "--json-file", "-", dev); err != nil {
+			return err
+		}
+	}
+	if h, err = s.header(ctx, dev); err != nil {
+		return err
+	}
+	note := func(slot int) []byte {
+		return bootchain.SignerJSON(bootchain.SignerLock{Slot: slot, PCR7: want, Signer: bootchain.Digest(signer)})
+	}
+	if _, err = s.addNotedLock(ctx, dev, h, note, want, f.Name()); err != nil {
+		return err
+	}
+	log.Printf("TPM lock of root: bound beforehand to the PCR %d of a UKI signed by another key", sealPCR)
 	return nil
+}
+
+// pcr7Of is PCR 7 at the start of a UKI allowed by the entry signer of db,
+// that of the running one being running, and nothing else changed.
+func (s diskSeal) pcr7Of(signer, running []byte) ([]byte, error) {
+	started, err := s.start()
+	if err != nil {
+		return nil, err
+	}
+	live, err := s.next(started)
+	if err != nil {
+		return nil, err
+	}
+	n := len(started.Authorities)
+	if !live.Equal(started.Measured) || n == 0 {
+		return nil, errors.New("a change of what starts waits for a restart")
+	}
+	if !bytes.Equal(started.Authorities[n-1], running) {
+		return nil, errors.New("this start was not allowed by the signer of its UKI")
+	}
+	next := started.Measured
+	next.Authorities = bootchain.Authorities(started.Authorities[0], signer)
+	return started.PCR7(next)
+}
+
+// settleSigners wipes, while the locks are noted by signer, those that no
+// UKI of the EFI partition needs, that of this start aside, then the notes
+// once every lock left is of this start. A UKI not read keeps them all.
+func (s diskSeal) settleSigners(ctx context.Context, dev string, h bootchain.Header, running []byte) (bootchain.Header, error) {
+	v, err := s.readPCR7()
+	if err != nil {
+		return h, err
+	}
+	now := hex.EncodeToString(v)
+	files, err := bootImages(s.locks.boot)
+	if err != nil {
+		return h, err
+	}
+	type image struct{ signer, key string }
+	needed := map[image]bool{}
+	for _, file := range files {
+		signer, err := s.signerOf(file)
+		if err != nil {
+			return h, err
+		}
+		key, err := ukiPolicyKey(file)
+		if err != nil {
+			return h, err
+		}
+		needed[image{bootchain.Digest(signer), string(key)}] = true
+	}
+	h, err = s.wipeSigners(ctx, dev, h, func(n bootchain.SignerLock) bool {
+		at := slices.IndexFunc(h.SignedLocks, func(l bootchain.SignedLock) bool { return l.Slot == n.Slot })
+		if at < 0 {
+			return true // noted, never added
+		}
+		key := h.SignedLocks[at].Key
+		return !needed[image{n.Signer, string(key)}] && (n.PCR7 != now || !bytes.Equal(key, running))
+	})
+	if err != nil || slices.ContainsFunc(h.Signers, func(n bootchain.SignerLock) bool { return n.PCR7 != now }) {
+		return h, err
+	}
+	for _, id := range h.SignerTokens {
+		if _, err := s.run(ctx, nil, "cryptsetup", "token", "remove", "--token-id", strconv.Itoa(id), dev); err != nil {
+			return h, err
+		}
+	}
+	return s.header(ctx, dev)
+}
+
+// wipeSigners wipes the locks noted by signer that drop says no start will
+// open, then their notes, and gives the header after.
+func (s diskSeal) wipeSigners(ctx context.Context, dev string, h bootchain.Header, drop func(bootchain.SignerLock) bool) (bootchain.Header, error) {
+	changed := false
+	for i, n := range h.Signers {
+		if !drop(n) {
+			continue
+		}
+		if signedSlot(h, n.Slot) {
+			if _, err := s.run(ctx, nil, "systemd-cryptenroll", "--wipe-slot="+strconv.Itoa(n.Slot), dev); err != nil {
+				return h, err
+			}
+			log.Printf("TPM lock of root: the lock of a UKI no longer there wiped")
+		}
+		if _, err := s.run(ctx, nil, "cryptsetup", "token", "remove", "--token-id", strconv.Itoa(h.SignerTokens[i]), dev); err != nil {
+			return h, err
+		}
+		changed = true
+	}
+	if !changed {
+		return h, nil
+	}
+	return s.header(ctx, dev)
 }
 
 // pemPublicKey is a public key in DER as systemd-cryptenroll reads it.

@@ -142,7 +142,8 @@ release:
 #   system-packages  the Debian packages of the system, with the guest
 #                    updates signed by make release (GUEST_RELEASE)
 #   system           the system, its UKIs and its ISO, signed with the keys of
-#                    SYSTEM_KEYS, a directory as osixia-atoll-system keygen makes
+#                    SYSTEM_KEYS, a directory as osixia-atoll-system keygen makes,
+#                    without PK.key and KEK.key, kept offline
 #   system-release   into SYSTEM_DIR, what is published: the ISO, its SHA-256
 #                    signed with PUBLICATION_KEY, the inventories, the updates
 SYSTEM_WORK ?= bin/system

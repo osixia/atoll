@@ -11,7 +11,7 @@ que le root d’un espace de noms puisse traverser.
 
 ```sh
 B=$PWD/bin/osixia-atoll-system; W=/var/tmp/osixia-atoll-system
-$B keygen -out $W/keys                 # clés d’essai (système, Secure Boot), une fois
+$B keygen -out $W/keys                 # clés d’essai (système, Secure Boot) et écritures signées, une fois
 $B build -work $W/w -key $W/keys/system.key -version 2026.12.0 \
   -station bin/deb -development -kernel-args "console=ttyS0"
 $B disk -work $W/w -version 2026.12.0 -out $W/disk.raw
@@ -108,7 +108,7 @@ elle n’est pas hébergée par GitHub :
 Le workflow ne le vérifie pas : une machine ne prouve pas elle-même qu’elle
 est éphémère, et les deux autres réglages sont ceux de GitHub.
 
-`SYSTEM_KEYS` est un dossier comme celui de `keygen`. Un binaire construit avec
+`SYSTEM_KEYS` est un dossier comme celui de `keygen`, sans `PK.key` ni `KEK.key`, qu’une construction de publication refuse (« Clés de démarrage hors ligne », ci-dessous). Un binaire construit avec
 `RELEASE=1` refuse les clés d’essai, reconnues au nom que `keygen` met par
 défaut dans leurs certificats : faire les autres avec `-owner`. La dernière
 cible contrôle les UKI et les inventaires, puis réunit dans `SYSTEM_DIR` :
@@ -148,8 +148,9 @@ empreinte SHA-256 en hexadécimal par ligne, celle que le firmware calcule de
 l’UKI signée (Authenticode), lignes vides et commentaires `#` ignorés. La
 liste remplace en entier la dbx du firmware : y garder toutes les UKI
 révoquées jusque-là. L’agent refuse une liste qui révoque l’UKI avec
-laquelle l’ordinateur a démarré ; celle de l’autre emplacement peut l’être. Le
-constructeur la signe avec la KEK de `-secureboot` et la range dans
+laquelle l’ordinateur a démarré ; celle de l’autre emplacement peut l’être.
+`enroll -revoked-ukis FICHIER` la signe d’abord hors ligne avec la KEK
+(ci-dessous) ; le constructeur vérifie qu’elle porte ces UKI, et la range dans
 `/usr/lib/osixia-atoll/secureboot/dbx.auth`. Sans option, ou fichier vide,
 la version ne porte pas de dbx et celle du firmware reste. L’agent
 l’applique au premier démarrage confirmé de la version
@@ -162,8 +163,8 @@ avec Atoll ou reconstruire l’ISO. Le renouvellement des certificats HTTPS
 ne change pas les clés du manifeste, du commit OSTree ou des UKI.
 
 Le constructeur inclut l’inventaire des objets dans chaque commit signé
-(`--generate-sizes`) et le certificat public de signature des UKI dans
-`/usr/lib/osixia-atoll/db.crt`. Il faut reconstruire les versions d’essai
+(`--generate-sizes`) et les listes `db` du produit, dont les certificats
+vérifient les UKI, dans `/usr/lib/osixia-atoll/secureboot/`. Il faut reconstruire les versions d’essai
 dépourvues de ces éléments pour tester la préparation du second déploiement.
 L’agent lit la branche dans `/usr/lib/osixia-atoll/system.ref`, la version
 dans `/usr/lib/os-release` et la clé publique du déploiement dans
@@ -184,6 +185,36 @@ valeurs du PCR 11 de chaque UKI dans son initramfs (phase `enter-initrd`) et
 y met la clé publique, que l’arbre porte aussi pour `osixia-atoll-agent`
 (ARCHITECTURE.md 6.0.1, « Liaison au TPM »). Un dossier de clés fait avant
 la reçoit par `keygen -pcr -out DIR`.
+
+### Clés de démarrage hors ligne
+
+`keygen` signe aussi les écritures que le firmware prend (`PK.auth`,
+`KEK.auth`, `db.auth`) : pour un essai, rien d’autre à faire. Pour publier,
+déplacer `PK.key` et `KEK.key` sur un support hors ligne, avec une copie de
+`PK.crt` et `KEK.crt` ; le constructeur n’en a pas besoin. Les écritures se
+refont hors ligne, puis se copient dans le `secureboot/` de la construction :
+
+```sh
+S=keys/secureboot; OFF=/chemin/hors-ligne
+# Révoquer des UKI, ou refaire les écritures d’un dossier qui n’en a pas.
+$B enroll -secureboot $S -keys $OFF -revoked-ukis system-builder/revoked-ukis
+```
+
+Sans `-keys`, PK et KEK sont lues dans `-secureboot`.
+
+Remplacer `db` prend plusieurs versions (ARCHITECTURE.md 6.0.1,
+« Remplacement de db ») :
+
+1. `keygen -db -out nouveau` fait la nouvelle clé ; `enroll … -db
+   ancien.crt,nouveau/secureboot/db.crt` signe la liste des deux. Publier une
+   version encore signée par l’ancienne, et la garder disponible.
+2. Mettre `db.key` et `db.crt` de la nouvelle clé dans le dossier de
+   construction, et publier au moins deux versions.
+3. `enroll … -db nouveau/secureboot/db.crt` signe la liste de la nouvelle
+   seule, que porte la version suivante.
+
+Garder les `db-1.auth`, `db-2.auth`… que laisse `enroll` : les ordinateurs en
+retard et la réparation en ont besoin.
 
 Pour des deltas petits, l’arbre est allégé avant son initramfs
 (`internal/system/slim.go`) : modules du noyau décompressés puis `depmod`,

@@ -72,11 +72,20 @@ func (c chainPaths) strong() (bool, string) {
 	return true, ""
 }
 
-// enroll writes db, KEK then PK, each in one write of its attributes and
-// its signed payload, as the firmware takes it in Setup mode.
-func (c chainPaths) enrollKeys() error {
+// versionDB is the write of db of this version, which an installation
+// enrolls; a repair may take one before (repair.go).
+func (c chainPaths) versionDB() string { return filepath.Join(c.enroll, "db.auth") }
+
+// enrollKeys writes db, from the file db, KEK then PK, each in one write of
+// its attributes and its signed payload, as the firmware takes it in Setup
+// mode.
+func (c chainPaths) enrollKeys(db string) error {
 	for _, e := range enrollments {
-		payload, err := os.ReadFile(filepath.Join(c.enroll, e.name+".auth"))
+		file := filepath.Join(c.enroll, e.name+".auth")
+		if e.name == "db" {
+			file = db
+		}
+		payload, err := os.ReadFile(file)
 		if err != nil {
 			return err
 		}

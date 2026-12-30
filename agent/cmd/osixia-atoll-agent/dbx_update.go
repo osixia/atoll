@@ -26,7 +26,7 @@ import (
 // secureboot.go), absent when the version revokes no UKI. At the first
 // confirmed start of the version, osixia-atoll-dbx.service runs
 // applyShippedDBX: the list differs from the firmware's, it goes through
-// updateDBX, root bound beforehand to the PCR 7 it will give. Refused by
+// changeStart, root bound beforehand to the PCR 7 it will give. Refused by
 // the agent (start not confirmed, PCR 7 not foreseen, another change
 // waiting, no key of root), it is tried again at a following start, never
 // sooner. Written, or refused by the firmware, it is noted and not tried
@@ -67,14 +67,24 @@ type dbxUpdate struct {
 	confirmed func(context.Context) (bool, error)
 	// write writes dbx, the payload of its authenticated write.
 	write func(payload []byte) error
+
+	// The same for db (db_update.go), and the loader of the version
+	// (loader_update.go) with what puts it on the EFI partition.
+	writtenDB     string
+	writeDB       func(payload []byte) error
+	loader        string
+	replaceLoader func(path string, image []byte) error
 }
 
 func newDBXUpdate() dbxUpdate {
 	s := newDiskSeal()
-	return dbxUpdate{seal: s, boot: bootDir, written: dbxWrittenFile, confirmed: bootConfirmed,
-		write: func(payload []byte) error {
-			return efivar.Write(filepath.Join(s.efivars, "dbx-"+efiImageDB), dbxAttributes, payload)
-		}}
+	write := func(name string) func([]byte) error {
+		return func(payload []byte) error {
+			return efivar.Write(filepath.Join(s.efivars, name+"-"+efiImageDB), dbxAttributes, payload)
+		}
+	}
+	return dbxUpdate{seal: s, boot: bootDir, written: dbxWrittenFile, confirmed: bootConfirmed, write: write("dbx"),
+		writtenDB: dbWrittenFile, writeDB: write("db"), loader: treeLoader, replaceLoader: replaceLoader}
 }
 
 // bootConfirmed: systemd-bless-boot says the start good, or clean, a start
@@ -104,11 +114,8 @@ func applyShippedDBX(ctx context.Context, u dbxUpdate) error {
 		log.Printf("dbx of this version not applied: %s", why)
 		return nil
 	}
-	if ok, err := u.confirmed(ctx); err != nil || !ok {
-		if err == nil {
-			err = errors.New("start not confirmed")
-		}
-		return fmt.Errorf("dbx of this version, at a next start: %w", err)
+	if err := u.startConfirmed(ctx, "dbx"); err != nil {
+		return err
 	}
 	live, err := u.seal.liveDBX()
 	if err != nil {
@@ -117,35 +124,77 @@ func applyShippedDBX(ctx context.Context, u dbxUpdate) error {
 	if bytes.Equal(live, list) {
 		return nil
 	}
-	digest := bootchain.Digest(list)
-	if b, err := readBounded(u.written, 128); err == nil {
-		switch strings.TrimSpace(string(b)) {
-		case digest + " " + dbxWritten:
-			log.Printf("dbx of this version written before, the firmware keeps another list")
-			return nil
-		case digest + " " + dbxRefused:
-			log.Printf("dbx of this version refused by the firmware before, not tried again")
-			return nil
-		}
+	w := listWrite{what: "dbx", list: list, payload: payload, noted: u.written, write: u.write, change: func(m *bootchain.Measured) { m.DBX = list }}
+	if w.done() {
+		return nil
 	}
 	if err := u.startedUKIKept(list); err != nil {
 		return fmt.Errorf("dbx of this version refused: %w", err)
 	}
-	err = updateDBX(ctx, u.seal, list, func(dbx []byte) error {
-		if !bytes.Equal(dbx, list) {
-			return errors.New("dbx: not the list of this version")
-		}
+	return u.writeList(ctx, w)
+}
+
+// startConfirmed: nothing of what starts changes before systemd-bless-boot
+// confirmed this start.
+func (u dbxUpdate) startConfirmed(ctx context.Context, what string) error {
+	ok, err := u.confirmed(ctx)
+	if err == nil && !ok {
+		err = errors.New("start not confirmed")
+	}
+	if err != nil {
+		return fmt.Errorf("%s of this version, at a next start: %w", what, err)
+	}
+	return nil
+}
+
+// listWrite is the write of a list of the version, dbx or db: its
+// authenticated payload, where its end is noted, and what it changes in
+// what the start measures.
+type listWrite struct {
+	what          string
+	list, payload []byte
+	noted         string
+	write         func([]byte) error
+	change        func(*bootchain.Measured)
+}
+
+// done tells whether the list was written, or refused by the firmware,
+// before: not tried again.
+func (w listWrite) done() bool {
+	b, err := readBounded(w.noted, 128)
+	if err != nil {
+		return false
+	}
+	digest := bootchain.Digest(w.list)
+	switch strings.TrimSpace(string(b)) {
+	case digest + " " + dbxWritten:
+		log.Printf("%s of this version written before, the firmware keeps another list", w.what)
+		return true
+	case digest + " " + dbxRefused:
+		log.Printf("%s of this version refused by the firmware before, not tried again", w.what)
+		return true
+	}
+	return false
+}
+
+// writeList writes a list of the version, root bound beforehand to the PCR
+// 7 it gives, unless it was already.
+func (u dbxUpdate) writeList(ctx context.Context, w listWrite) error {
+	if w.done() {
+		return nil
+	}
+	err := u.seal.changeStart(ctx, w.what, w.change, func() error {
 		// Written or refused by the firmware: noted, for it not to be
 		// tried again; not noted, it would be once more at the next start,
 		// nothing worse.
-		werr := u.write(payload)
+		werr := w.write(w.payload)
 		state := dbxWritten
 		if werr != nil {
 			state = dbxRefused
-			werr = &firmwareRefusal{werr}
+			werr = &firmwareRefusal{w.what, werr}
 		}
-		if err := writeSynced(u.written, []byte(digest+" "+state+"\n")); err != nil {
-			log.Printf("dbx %s, not noted: %v", state, err)
+		if err := writeSynced(w.noted, []byte(bootchain.Digest(w.list)+" "+state+"\n")); err != nil {
+			log.Printf("%s %s, not noted: %v", w.what, state, err)
 		}
 		return werr
 	})
@@ -156,7 +205,7 @@ func applyShippedDBX(ctx context.Context, u dbxUpdate) error {
 	if err != nil {
 		return fmt.Errorf("%w; tried again at a next start", err)
 	}
-	log.Printf("dbx of this version written, root bound to the PCR %d of the next start", sealPCR)
+	log.Printf("%s of this version written, root bound to the PCR %d of the next start", w.what, sealPCR)
 	return nil
 }
 
@@ -166,10 +215,15 @@ const (
 	dbxRefused = "refused-by-firmware"
 )
 
-// firmwareRefusal: the firmware refused the write of dbx.
-type firmwareRefusal struct{ err error }
+// firmwareRefusal: the firmware refused the write of dbx or db.
+type firmwareRefusal struct {
+	what string
+	err  error
+}
 
-func (e *firmwareRefusal) Error() string { return "dbx refused by the firmware: " + e.err.Error() }
+func (e *firmwareRefusal) Error() string {
+	return e.what + " refused by the firmware: " + e.err.Error()
+}
 func (e *firmwareRefusal) Unwrap() error { return e.err }
 
 // loaderGUID is that of the variables of systemd-boot and systemd-stub.
@@ -178,21 +232,13 @@ const loaderGUID = "4a67b082-0a4c-41cf-b6c7-440b29bb8c4f"
 // startedUKIKept refuses a list that revokes the UKI this start came from,
 // or when that UKI cannot be told or read.
 func (u dbxUpdate) startedUKIKept(list []byte) error {
-	path, err := u.startedUKI()
+	path, err := u.seal.startedUKI(u.boot)
 	if err != nil {
 		return fmt.Errorf("UKI of this start: %w", err)
 	}
-	f, err := os.OpenFile(path, os.O_RDONLY|unix.O_NOFOLLOW, 0)
+	image, err := readBootImage(path)
 	if err != nil {
 		return fmt.Errorf("UKI of this start: %w", err)
-	}
-	defer f.Close()
-	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() || fi.Size() > maxSystemUKI {
-		return errors.New("UKI of this start: not a file")
-	}
-	image, err := io.ReadAll(io.LimitReader(f, maxSystemUKI+1))
-	if err != nil {
-		return err
 	}
 	digest, err := bootchain.Authenticode(image)
 	if err != nil {
@@ -210,9 +256,9 @@ func (u dbxUpdate) startedUKIKept(list []byte) error {
 // path systemd-stub gives (StubImageIdentifier), or else the entry
 // systemd-boot chose (LoaderEntrySelected), without the count of tries
 // that systemd-bless-boot removed since.
-func (u dbxUpdate) startedUKI() (string, error) {
+func (s diskSeal) startedUKI(boot string) (string, error) {
 	for _, v := range []string{"StubImageIdentifier", "LoaderEntrySelected"} {
-		value, err := u.seal.efivar(v, loaderGUID)
+		value, err := s.efivar(v, loaderGUID)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
@@ -240,7 +286,7 @@ func (u dbxUpdate) startedUKI() (string, error) {
 		if base == "" || strings.ContainsAny(base, `/\+`) || strings.HasPrefix(base, ".") {
 			return "", fmt.Errorf("%s: not a UKI", v)
 		}
-		return filepath.Join(u.boot, base+".efi"), nil
+		return filepath.Join(boot, base+".efi"), nil
 	}
 	return "", errors.New("neither systemd-stub nor systemd-boot tells it")
 }

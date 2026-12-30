@@ -32,12 +32,12 @@ func TestEnrollments(t *testing.T) {
 	if err := NewSecureBootKeys(dir, "Test"); err == nil {
 		t.Fatal("keys made over existing ones")
 	}
-	keys, err := LoadSecureBootKeys(dir)
-	if err != nil {
+	keys := loadKeys(t, dir)
+	at := time.Date(2026, 12, 13, 10, 11, 12, 0, time.UTC)
+	if _, err := Enroll(EnrollOptions{Dir: dir, Keys: dir, At: at}); err != nil {
 		t.Fatal(err)
 	}
-	at := time.Date(2026, 12, 13, 10, 11, 12, 0, time.UTC)
-	enr, err := Enrollments(keys, at)
+	enr, err := LoadSignedWrites(dir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,8 +93,8 @@ func TestEnrollments(t *testing.T) {
 			}
 		}
 	}
-	if enr[0].File() != "db-d719b2cb-3d3a-4596-a3bc-dad00e67656f" {
-		t.Fatal(enr[0].File())
+	if enr[0].GUID != "d719b2cb-3d3a-4596-a3bc-dad00e67656f" {
+		t.Fatal(enr[0].GUID)
 	}
 }
 
@@ -104,10 +104,7 @@ func TestSecureBootKeySize(t *testing.T) {
 	if err := NewSecureBootKeys(dir, "Test"); err != nil {
 		t.Fatal(err)
 	}
-	keys, err := LoadSecureBootKeys(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	keys := loadKeys(t, dir)
 	for _, name := range SecureBootKeys {
 		if bits := keys[name].Key.N.BitLen(); bits != 3072 {
 			t.Fatalf("%s: RSA %d", name, bits)
@@ -124,9 +121,22 @@ func TestSecureBootKeySize(t *testing.T) {
 	}
 	os.WriteFile(filepath.Join(dir, "db.key"), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: mustPKCS8(key)}), 0o600)
 	os.WriteFile(filepath.Join(dir, "db.crt"), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644)
-	if _, err := LoadSecureBootKeys(dir); err == nil || !strings.Contains(err.Error(), "db: RSA 2048") {
+	if _, err := LoadSecureBootKey(dir, "db"); err == nil || !strings.Contains(err.Error(), "db: RSA 2048") {
 		t.Fatalf("short key: %v", err)
 	}
+}
+
+func loadKeys(t *testing.T, dir string) map[string]SecureBootKey {
+	t.Helper()
+	keys := map[string]SecureBootKey{}
+	for _, name := range SecureBootKeys {
+		k, err := LoadSecureBootKey(dir, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		keys[name] = k
+	}
+	return keys
 }
 
 func TestGUIDBytes(t *testing.T) {
@@ -145,13 +155,10 @@ func TestDBX(t *testing.T) {
 	if err := NewSecureBootKeys(dir, "Test"); err != nil {
 		t.Fatal(err)
 	}
-	keys, err := LoadSecureBootKeys(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	keys := loadKeys(t, dir)
 	at := time.Date(2026, 12, 21, 8, 0, 0, 0, time.UTC)
-	if e, err := DBX(keys, nil, at); e != nil || err != nil {
-		t.Fatalf("%v %v", e, err)
+	if _, err := dbxWrite(nil, keys["KEK"], at); err == nil {
+		t.Fatal("an empty dbx written")
 	}
 	a, b := strings.Repeat("ab", 32), strings.Repeat("01", 32)
 	revoked, err := ParseRevokedUKIs([]byte("# revoked\n" + strings.ToUpper(a) + "\n\n " + b + "\n" + a + "\n"))
@@ -166,12 +173,12 @@ func TestDBX(t *testing.T) {
 	if _, err := ParseRevokedUKIs([]byte(strings.Repeat(b+"\n", MaxRevokedUKIs+1))); err != nil {
 		t.Fatal("duplicates counted against the bound")
 	}
-	e, err := DBX(keys, []string{a, b, a}, at)
+	e, err := dbxWrite([]string{a, b, a}, keys["KEK"], at)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e.File() != "dbx-d719b2cb-3d3a-4596-a3bc-dad00e67656f" {
-		t.Fatal(e.File())
+	if e.Name != "dbx" || e.GUID != "d719b2cb-3d3a-4596-a3bc-dad00e67656f" {
+		t.Fatal(e.Name, e.GUID)
 	}
 	p := e.Payload
 	length := binary.LittleEndian.Uint32(p[16:])
@@ -199,7 +206,7 @@ func TestDBX(t *testing.T) {
 	if err := rsa.VerifyPKCS1v15(&keys["KEK"].Key.PublicKey, crypto.SHA256, digest[:], parsed.Content.Signers[0].Signature); err != nil {
 		t.Fatal(err)
 	}
-	if files := enrollmentFiles([]Enrollment{*e}); files[0].Path != EnrollDir+"/dbx.auth" {
+	if files := enrollmentFiles([]Enrollment{e}); files[0].Path != EnrollDir+"/dbx.auth" {
 		t.Fatal(files[0].Path)
 	}
 }
@@ -212,6 +219,9 @@ func TestRefuseTrialKeys(t *testing.T) {
 	}{{TrialOwner, true}, {"Example", false}} {
 		dir := t.TempDir()
 		if err := NewSecureBootKeys(dir, c.owner); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Enroll(EnrollOptions{Dir: dir, Keys: dir, At: time.Now()}); err != nil {
 			t.Fatal(err)
 		}
 		if err := RefuseTrialKeys(dir); (err != nil) != c.trial {

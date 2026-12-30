@@ -21,7 +21,6 @@ import (
 )
 
 const slotReceipt = "/run/osixia-atoll-system-release/confirmed"
-const systemDB = "/usr/lib/osixia-atoll/db.crt"
 
 type slotPlan struct {
 	Active    string
@@ -220,7 +219,14 @@ func releaseSystemSlot(ctx context.Context) error {
 	if err := src.fetchTo(ctx, tmp, name, maxSystemUKI, u.SHA256); err != nil {
 		return err
 	}
-	if err := verifySystemUKI(filepath.Join(tmp, name), systemDB, m, plan.inactive()); err != nil {
+	// Refused here, before anything there is touched, when the firmware
+	// does not have its key yet: it would not start.
+	seal := newDiskSeal()
+	certs, err := seal.startableCerts()
+	if err != nil {
+		return err
+	}
+	if err := verifySystemUKI(filepath.Join(tmp, name), certs, m, plan.inactive()); err != nil {
 		return err
 	}
 	const dir = "/efi/EFI/Linux"
@@ -232,8 +238,11 @@ func releaseSystemSlot(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if certs, err = seal.presentCerts(); err != nil {
+		return err
+	}
 	active := installmedia.Manifest{Version: plan.Current.Version, OS: plan.Current.Stateroot}
-	if err := verifySystemUKI(filepath.Join(dir, installmedia.UKIName(active.Version, slot)), systemDB, active, slot); err != nil {
+	if err := verifySystemUKI(filepath.Join(dir, installmedia.UKIName(active.Version, slot)), certs, active, slot); err != nil {
 		return err
 	}
 	receipt, err := plan.receipt()

@@ -6,17 +6,21 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"slices"
 	"unicode/utf16"
 )
 
-// The value PCR 7 will have once dbx changes (ARCHITECTURE.md 6.0.1,
-// « Liaison au TPM »): the log of the measurements of this start, as the
-// firmware wrote it (TCG PC Client Platform Firmware Profile, crypto agile
-// format), replayed for PCR 7 in its SHA-256 bank and checked against the
-// value the TPM has now, then replayed again with the measure of dbx
-// alone made over the new list. Anything else changed in the way the
-// firmware measures (a firmware updated with it) is not foreseen: this
-// holds for a change of dbx alone.
+// The value PCR 7 will have once db, dbx or who signed what starts changes
+// (ARCHITECTURE.md 6.0.1, « Liaison au TPM »): the log of the measurements
+// of this start, as the firmware wrote it (TCG PC Client Platform Firmware
+// Profile, crypto agile format), replayed for PCR 7 in its SHA-256 bank and
+// checked against the value the TPM has now, then replayed again with other
+// measures of these alone. The firmware measures there db and dbx whole,
+// then, for each image it lets start by its signature, the entry of db that
+// allowed it (EV_EFI_VARIABLE_AUTHORITY), once for all the images an entry
+// allows (EDK II, DxeImageVerificationLib): the loader's, then the UKI's
+// when another key signed it. Anything else changed in the way the firmware
+// measures (a firmware updated with it) is not foreseen.
 
 const (
 	// MaxEventLog bounds the log read.
@@ -24,6 +28,7 @@ const (
 	// The kinds of events of the log that matter here.
 	evNoAction                = 0x00000003
 	evEFIVariableDriverConfig = 0x80000001
+	evEFIVariableAuthority    = 0x800000e0
 	algSHA256                 = 0x000b
 	maxEvent                  = 1 << 20
 	maxEvents                 = 1 << 16
@@ -147,59 +152,160 @@ func variableData(b []byte) (guid []byte, name string, value []byte, ok bool) {
 	return b[:16], string(utf16.Decode(units)), b[32+2*nameLen:], true
 }
 
-// dbxGUID is EFIImageDB as it is written in UEFI_VARIABLE_DATA.
-var dbxGUID = []byte{0xcb, 0xb2, 0x19, 0xd7, 0x3a, 0x3d, 0x96, 0x45, 0xa3, 0xbc, 0xda, 0xd0, 0x0e, 0x67, 0x65, 0x6f}
+// imageDBGUID is EFIImageDB as it is written in UEFI_VARIABLE_DATA.
+var imageDBGUID = []byte{0xcb, 0xb2, 0x19, 0xd7, 0x3a, 0x3d, 0x96, 0x45, 0xa3, 0xbc, 0xda, 0xd0, 0x0e, 0x67, 0x65, 0x6f}
 
-// NextPCR7 is the value PCR 7 will have at the next start with next as
-// dbx, from log, the measurements of this start, and now, PCR 7 as the
-// TPM has it in its SHA-256 bank; measured is the dbx this start
-// measured. Refused, never guessed, when the log does not replay to now,
-// when it has not exactly one measure of dbx, or when that measure is not
-// the SHA-256 of its UEFI_VARIABLE_DATA.
-func NextPCR7(log, now, next []byte) (pcr7, measured []byte, err error) {
+// Measured is what PCR 7 measures that a change of ours touches: db and dbx
+// whole, and Authorities, the entries of db (EFI_SIGNATURE_DATA) that
+// allowed the images started, in the order of their first image.
+type Measured struct {
+	DB, DBX     []byte
+	Authorities [][]byte
+}
+
+// Authorities are the measures of a start whose loader and UKI are allowed
+// by these entries of db: one when they are the same.
+func Authorities(loader, uki []byte) [][]byte {
+	if bytes.Equal(loader, uki) {
+		return [][]byte{loader}
+	}
+	return [][]byte{loader, uki}
+}
+
+// Equal tells whether both give the same PCR 7.
+func (m Measured) Equal(o Measured) bool {
+	return bytes.Equal(m.DB, o.DB) && bytes.Equal(m.DBX, o.DBX) && slices.EqualFunc(m.Authorities, o.Authorities, bytes.Equal)
+}
+
+// StartLog is the log of the measurements of a start, checked.
+type StartLog struct {
+	Measured
+	// The digests extended in PCR 7, in order, and which are those of db,
+	// dbx and the first authority.
+	digests     [][]byte
+	db, dbx, at int
+	// authorities: why the authorities cannot be foreseen, nil when they
+	// can.
+	authorities error
+}
+
+// ReadStart reads log, the measurements of this start, and checks it
+// against now, PCR 7 as the TPM has it in its SHA-256 bank. Refused, never
+// guessed, when the log does not replay to now, or when it has not exactly
+// one measure of db and one of dbx, each the SHA-256 of its
+// UEFI_VARIABLE_DATA.
+func ReadStart(log, now []byte) (*StartLog, error) {
 	events, err := parseEventLog(log)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	at := -1
-	var replayed, predicted [sha256.Size]byte
-	extend := func(pcr *[sha256.Size]byte, d []byte) {
-		*pcr = sha256.Sum256(append(pcr[:], d...))
-	}
-	for i, e := range events {
+	s := &StartLog{db: -1, dbx: -1, at: -1}
+	last := -1
+	for _, e := range events {
 		if e.pcr != SealPCR || e.kind == evNoAction {
 			continue
 		}
 		if e.sha256 == nil {
-			return nil, nil, fmt.Errorf("%w: an event without SHA-256", errUnforeseen)
+			return nil, fmt.Errorf("%w: an event without SHA-256", errUnforeseen)
 		}
-		extend(&replayed, e.sha256)
-		if e.kind != evEFIVariableDriverConfig {
-			extend(&predicted, e.sha256)
+		n := len(s.digests)
+		s.digests = append(s.digests, e.sha256)
+		if e.kind != evEFIVariableDriverConfig && e.kind != evEFIVariableAuthority {
 			continue
 		}
 		guid, name, value, ok := variableData(e.data)
-		if !ok || !bytes.Equal(guid, dbxGUID) || name != "dbx" {
-			extend(&predicted, e.sha256)
+		ok = ok && bytes.Equal(guid, imageDBGUID)
+		sum := sha256.Sum256(e.data)
+		asData := bytes.Equal(sum[:], e.sha256)
+		if e.kind == evEFIVariableAuthority {
+			switch {
+			case !ok || name != "db" || !asData:
+				s.authorities = fmt.Errorf("%w: an image allowed otherwise than by an entry of db", errUnforeseen)
+			case last >= 0 && last != n-1:
+				s.authorities = fmt.Errorf("%w: measures between those of the images", errUnforeseen)
+			}
+			if s.at < 0 {
+				s.at = n
+			}
+			last = n
+			s.Authorities = append(s.Authorities, value)
 			continue
 		}
-		if at >= 0 {
-			return nil, nil, fmt.Errorf("%w: dbx measured twice", errUnforeseen)
+		var place *int
+		switch {
+		case ok && name == "db":
+			place, s.DB = &s.db, value
+		case ok && name == "dbx":
+			place, s.DBX = &s.dbx, value
+		default:
+			continue
 		}
-		if sum := sha256.Sum256(e.data); !bytes.Equal(sum[:], e.sha256) {
-			return nil, nil, fmt.Errorf("%w: dbx measured otherwise", errUnforeseen)
+		if *place >= 0 {
+			return nil, fmt.Errorf("%w: %s measured twice", errUnforeseen, name)
 		}
-		at, measured = i, value
-		data := append([]byte{}, e.data[:len(e.data)-len(value)]...)
-		binary.LittleEndian.PutUint64(data[24:], uint64(len(next)))
-		sum := sha256.Sum256(append(data, next...))
-		extend(&predicted, sum[:])
+		if !asData {
+			return nil, fmt.Errorf("%w: %s measured otherwise", errUnforeseen, name)
+		}
+		*place = n
 	}
-	if !bytes.Equal(replayed[:], now) {
-		return nil, nil, fmt.Errorf("%w: the log does not give PCR 7 as it is", errUnforeseen)
+	if s.db < 0 || s.dbx < 0 {
+		return nil, fmt.Errorf("%w: db or dbx not measured", errUnforeseen)
 	}
-	if at < 0 {
-		return nil, nil, fmt.Errorf("%w: dbx not measured", errUnforeseen)
+	if !bytes.Equal(replay(s.digests), now) {
+		return nil, fmt.Errorf("%w: the log does not give PCR 7 as it is", errUnforeseen)
 	}
-	return predicted[:], measured, nil
+	return s, nil
+}
+
+func replay(digests [][]byte) []byte {
+	var pcr [sha256.Size]byte
+	for _, d := range digests {
+		pcr = sha256.Sum256(append(pcr[:], d...))
+	}
+	return pcr[:]
+}
+
+// variableDigest is the measure of a variable of the image security
+// database, or of an entry of it.
+func variableDigest(name string, value []byte) []byte {
+	units := utf16.Encode([]rune(name))
+	b := binary.LittleEndian.AppendUint64(bytes.Clone(imageDBGUID), uint64(len(units)))
+	b = binary.LittleEndian.AppendUint64(b, uint64(len(value)))
+	for _, u := range units {
+		b = binary.LittleEndian.AppendUint16(b, u)
+	}
+	sum := sha256.Sum256(append(b, value...))
+	return sum[:]
+}
+
+// PCR7 is the value PCR 7 will have at the next start when it measures
+// next. Other authorities than those of this start are foreseen only from a
+// start that measured one or two, entries of the db it measured, together.
+func (s *StartLog) PCR7(next Measured) ([]byte, error) {
+	digests := slices.Clone(s.digests)
+	digests[s.db] = variableDigest("db", next.DB)
+	digests[s.dbx] = variableDigest("dbx", next.DBX)
+	if !slices.EqualFunc(s.Authorities, next.Authorities, bytes.Equal) {
+		if s.authorities != nil {
+			return nil, s.authorities
+		}
+		if n := len(s.Authorities); n < 1 || n > 2 || len(next.Authorities) == 0 {
+			return nil, fmt.Errorf("%w: %d images allowed by the start", errUnforeseen, n)
+		}
+		entries, err := DBEntries(s.DB)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %v", errUnforeseen, err)
+		}
+		for _, a := range s.Authorities {
+			if !HasEntry(entries, a) {
+				return nil, fmt.Errorf("%w: an image allowed by no entry of db", errUnforeseen)
+			}
+		}
+		var measures [][]byte
+		for _, a := range next.Authorities {
+			measures = append(measures, variableDigest("db", a))
+		}
+		digests = slices.Replace(digests, s.at, s.at+len(s.Authorities), measures...)
+	}
+	return replay(digests), nil
 }

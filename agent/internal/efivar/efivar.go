@@ -1,6 +1,6 @@
 // Package efivar writes the firmware's variables through efivarfs, for
 // osixia-atoll-install, which enrolls the product's Secure Boot keys
-// (ARCHITECTURE.md 6.0.1), and osixia-atoll-agent, which writes dbx.
+// (ARCHITECTURE.md 6.0.1), and osixia-atoll-agent, which writes dbx and db.
 package efivar
 
 import (
