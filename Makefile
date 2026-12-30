@@ -213,7 +213,8 @@ check-project-deps:
 	done
 
 # The Protobuf contracts stay compatible with PROTO_AGAINST (ARCHITECTURE.md 3),
-# by default the last commit: a field removed is reserved, never reused.
+# by default the last commit: a field or an enum value removed is
+# reserved, never reused.
 PROTO_AGAINST ?= .git\#ref=HEAD
 proto-breaking: tools
 	$(TOOLS)/buf breaking --against '$(PROTO_AGAINST)'

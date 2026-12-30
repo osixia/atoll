@@ -947,6 +947,8 @@ enum Action {
   ACTION_SET_LEND_PREFERENCE = 189;
   // Personal automatic public place choice in Request.id.
   ACTION_SET_PUBLIC_MODE = 190;
+  reserved 191;
+  reserved "ACTION_SET_PORTAL_PAGES";
   // The offline enrollment of a new computer by a key (ARCHITECTURE.md 6.0,
   // « Inscription hors ligne par clé USB »), from the start window: only on
   // a new computer that no MDM manages, while its request waits for its
