@@ -50,6 +50,8 @@ type abilities struct {
 	last map[holders.Function]holders.Abilities
 	// checked is when the last check ended.
 	checked time.Time
+	// ready is closed once the first check ended.
+	ready chan struct{}
 	// stamps are the images checked, by directory (imageValid).
 	stamps map[string]imageStamp
 	// whole and relayed are the network cards found for the network VM.
@@ -60,9 +62,12 @@ type abilities struct {
 
 func newAbilities(images holderImages, fixed map[holders.Function]string, knownControllers string) *abilities {
 	release, _ := os.ReadFile("/proc/sys/kernel/osrelease")
-	a := &abilities{files: holders.ComputerFiles{Root: "/", Release: strings.TrimSpace(string(release))}, images: images, fixed: fixed, knownControllers: knownControllers}
+	a := &abilities{files: holders.ComputerFiles{Root: "/", Release: strings.TrimSpace(string(release))}, images: images, fixed: fixed, knownControllers: knownControllers, ready: make(chan struct{})}
 	// Not on the start of osixia-atoll-agent: until checked, nothing is possible.
-	go a.refresh()
+	go func() {
+		a.refresh()
+		close(a.ready)
+	}()
 	go a.follow()
 	return a
 }

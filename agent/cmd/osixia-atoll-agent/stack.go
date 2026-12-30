@@ -84,7 +84,11 @@ type stack struct {
 	// iso: our ISO, whose computer never holds the Bluetooth and loads no
 	// module once started (ARCHITECTURE.md 6.0.1, « Noyau durci »): no
 	// hci_vhci there.
-	iso         bool
+	iso bool
+	// firstKeyboard and ownKeyboard are, on our ISO, those of each USB VM
+	// started here (usbvm.Manager); nil, no exception.
+	firstKeyboard, ownKeyboard func() bool
+
 	controllers func() []string
 	onBluetooth func(*btvm.Manager)
 	// Wake the host watchers only after the new holders are visible.
@@ -196,6 +200,17 @@ func wait(ctx context.Context, ready func() bool) error {
 		}
 	}
 	return nil
+}
+
+// late is what a VM not ready in time (err) makes of the change: on our ISO,
+// holders.Failing, the VM keeping its function and starting again without
+// end, the computer never taking it (ARCHITECTURE.md 11.6.5, « VM qui
+// échoue »); in an added session, nil: the function goes back.
+func (s *stack) late(err error) error {
+	if !s.iso {
+		return nil
+	}
+	return &holders.Failing{Err: err}
 }
 
 // Apply gives f to the holder to.
@@ -335,7 +350,13 @@ func (s *stack) networkToVM(ctx context.Context) error {
 		return fw.Links(ctx)
 	})
 	if err == nil {
-		err = wait(ctx, m.Running)
+		if err = wait(ctx, m.Running); err != nil {
+			if failing := s.late(err); failing != nil {
+				s.network = r
+				log.Print("holders: the network VM does not answer: it keeps the cards and starts again")
+				return failing
+			}
+		}
 	}
 	if err != nil {
 		s.network = r
@@ -446,6 +467,7 @@ func (s *stack) usbToVM(ctx context.Context) error {
 		vhci(ctx)
 	}
 	m.InputsMeanwhile = !s.iso
+	m.FirstKeyboard, m.OwnKeyboard = s.firstKeyboard, s.ownKeyboard
 	s.usb = start(s.ctx, m)
 	if err := wait(ctx, func() bool { return m.DiagnosticState() == agentv1.DiagnosticState_DIAGNOSTIC_STATE_READY }); err != nil {
 		log.Print("holders: the USB VM does not answer: it starts again, the computer keeps only its keyboards and mice")
@@ -526,6 +548,11 @@ func (s *stack) bluetoothToVM(ctx context.Context) error {
 	// Turned off, or without an adapter, it does not run: nothing to wait
 	// for.
 	if err := wait(ctx, func() bool { st := bt.State(); return !st.Enabled || !st.Adapter || st.Ready }); err != nil {
+		if failing := s.late(err); failing != nil {
+			s.bt = r
+			log.Print("holders: the Bluetooth VM does not answer: it keeps the Bluetooth and starts again")
+			return failing
+		}
 		usb.SetBluetoothVM(nil)
 		r.end()
 		if s.onBluetooth != nil {

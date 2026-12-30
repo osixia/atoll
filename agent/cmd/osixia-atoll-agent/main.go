@@ -2184,6 +2184,7 @@ func main() {
 		kept := keptUSB(vms.USB, vms.Bluetooth)
 		if firstAgent {
 			kept.FirstKeyboard, kept.OwnKeyboard = firstKeyboard, ownKeyboard
+			vms.firstKeyboard, vms.ownKeyboard = firstKeyboard, ownKeyboard
 		}
 		keptInputs.Store(kept)
 		go kept.RunKept(ctx, func(stream *os.File) { vminput.ServeExclusive(stream, usbvm.KeptDevice) })
@@ -2220,6 +2221,18 @@ func main() {
 		vms.usb = start(ctx, usb)
 	}
 	vms.publish()
+	// On our ISO, the VMs take their functions from the start, before any
+	// space opens (ARCHITECTURE.md 11.6.5): once the first check told what
+	// they can hold, and the firewall VM, which the network VM needs, runs.
+	if mode == holders.ISO {
+		go func() {
+			select {
+			case <-ctx.Done():
+			case <-checks.ready:
+				holding.Reconcile(ctx)
+			}
+		}()
+	}
 	go vms.followClock(ctx)
 	networkDone := make(chan error, 1)
 	go func() {

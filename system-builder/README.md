@@ -309,9 +309,18 @@ donne accès à la VM sans authentification.
 
 Les [contrôles dans la VM](../scripts/tests/iso-boot.sh) portent notamment
 sur Secure Boot, les réglages du noyau, les volumes, le swap et le pilote
-audio de QEMU. L’absence de marqueur de renouvellement ne prouve pas à
-elle seule que les anciens en-têtes sont inutilisables. L’ouverture des
-îlots et le son restent à vérifier en session.
+audio de QEMU. L’ouverture des îlots et le son restent à vérifier en
+session.
+
+Le disque installé sert ensuite aux autres
+[essais automatiques](../scripts/tests/iso-system.sh), un par un, chacun sur
+une copie jetée à la fin : `checks` (durcissement du système), `usb` (prises
+données à la VM USB ou gardées), `tpm` (coupures au premier démarrage),
+`disks` (installations à refuser) et `update` (mises à jour ratées).
+
+```bash
+bash scripts/tests/iso-system.sh bin/iso-uefi.XXXXXXXX checks
+```
 
 ### Essayer le retour au système précédent
 

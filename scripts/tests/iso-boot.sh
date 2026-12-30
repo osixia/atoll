@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Run as root inside a freshly installed, encrypted development VM, after
-# the first renewal, then again after reboot. Read-only, no keys or journal
+# Run as root inside a freshly installed, encrypted development VM, once the
+# first start is over, then again after reboot. Read-only, no keys or journal
 # contents in the report. See system-builder/README.md.
 set -uo pipefail
 export LC_ALL=C
@@ -49,20 +49,39 @@ firewall_started() {
 	wait "$reader" 2>/dev/null || true
 	[[ $message == *'fwvm: agent started'* ]]
 }
-renewal_idle() {
-	local count=/var/lib/osixia-atoll-disk-key/failures
-	[[ -d /var/lib/osixia-atoll-disk-key && ! -e $count && ! -L $count &&
-	   ! -e /run/osixia-atoll/provisional-lock && ! -e /run/osixia-atoll/disk-key ]] &&
-		[[ $(systemctl show -p LoadState --value osixia-atoll-disk-key.service) == loaded ]] &&
-		[[ $(systemctl show -p ActiveState --value osixia-atoll-disk-key.service) == inactive ]]
+first_start_over() {
+	# osixia-atoll-seal-disks ended well, and marked the TPM ready and no
+	# lock provisional (ARCHITECTURE.md 6.0.1, « Premier démarrage »).
+	local unit=osixia-atoll-seal-disks.service
+	[[ $(systemctl show -p LoadState --value $unit) == loaded &&
+	   $(systemctl show -p ActiveState --value $unit) == inactive &&
+	   $(systemctl show -p Result --value $unit) == success &&
+	   $(systemctl show -p ExecMainStartTimestampMonotonic --value $unit) != 0 ]] &&
+		[[ -f /run/osixia-atoll/tpm-ready && ! -e /run/osixia-atoll/provisional-lock ]]
 }
-volume() {
-	local device header
+header() {
+	local device
 	device=$(cryptsetup status "$1" | awk '$1 == "device:" {print $2}') || return 1
 	[[ -b $device ]] || return 1
-	header=$(cryptsetup luksDump --dump-json-metadata "$device") || return 1
-	[[ $header == *'"keyslots"'* && $header != *'"osixia-atoll-start-key"'* &&
-	   $header != *'"online-reencrypt'* ]]
+	cryptsetup luksDump --dump-json-metadata "$device" | tr -d '[:space:]'
+}
+# How many times the pattern $2 is in the text $1.
+count() { grep -oE "$2" <<<"$1" | wc -l; }
+root_sealed() {
+	# One lock of the TPM, bound to PCR 7 and to the signed policy of
+	# PCR 11, beside the key of root; neither the provisional lock of the
+	# installation, nor its note, nor a lock waiting for another dbx.
+	local h
+	h=$(header root) || return 1
+	[[ $(count "$h" '"type":"systemd-tpm2"') == 1 && $h == *'"tpm2-pcrs":[7]'* && $h == *'"tpm2_pubkey_pcrs":[11]'* &&
+	   $(count "$h" '"type":"luks2"') == 2 && $(count "$h" '"type":"osixia-atoll-chain"') == 1 &&
+	   $h != *'"osixia-atoll-tpm-cleared"'* && $h != *'"osixia-atoll-next-pcr7"'* ]]
+}
+data_by_key() {
+	# No lock of the TPM: its key alone, kept in root.
+	local h
+	h=$(header osixia-atoll-data) || return 1
+	[[ $(count "$h" '"type":"luks2"') == 1 && $h == *'"tokens":{}'* ]]
 }
 encrypted_swap() {
 	local path rest
@@ -81,12 +100,12 @@ check "root password locked" root_locked
 check "sudo and pkexec absent" no_elevation
 check "EFI mounted" systemctl is-active --quiet efi.mount
 check "EFI mount options" findmnt -rn -o TARGET -M /efi -O nodev,nosuid,noexec
-check "root open without installation marker" volume root
-check "data open without installation marker" volume osixia-atoll-data
+check "first start over" first_start_over
+check "root sealed to the start alone" root_sealed
+check "data opened by its key alone" data_by_key
 check "data mount" findmnt -rn -o TARGET -M /var/lib/osixia-atoll -S /dev/mapper/osixia-atoll-data -O nodev,nosuid,noexec
 check "encrypted swap active" encrypted_swap
 check "agent" systemctl is-active --quiet osixia-atoll-agent.service
-check "renewal service idle without failure marker" renewal_idle
 check "QEMU PipeWire" audio_driver
 check "firewall connected during boot" firewall_started
 exit "$failed"
