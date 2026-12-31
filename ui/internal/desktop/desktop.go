@@ -21,6 +21,7 @@ import (
 	"github.com/osixia/atoll/ui/internal/catalogs"
 
 	"github.com/osixia/atoll/contracts/agentipc"
+	devicekinds "github.com/osixia/atoll/contracts/devices"
 	agentv1 "github.com/osixia/atoll/contracts/gen/go/osixia/atoll/agent/v1"
 	"github.com/osixia/atoll/contracts/policy"
 	"github.com/osixia/atoll/ui/internal/audio"
@@ -456,12 +457,12 @@ type State struct {
 	GroupImposed     []string               `json:"groupImposed"`
 	HomeOrder        preferences.HomeOrder  `json:"homeOrder"`
 	HomeOrderImposed HomeOrderImposed       `json:"homeOrderImposed"`
-	// StationRules harden the device policy for every environment, and
+	// StationRules are the rules of the person for every environment, and
 	// EnvironmentRules for each one, by identifier; HardenedKinds are the
-	// kinds they can turn off.
+	// kinds a rule can name.
 	StationRules settings.Rules `json:"stationRules"`
-	// DevicePolicy is what of them the policy imposes.
-	DevicePolicy DevicePolicy `json:"devicePolicy"`
+	// DevicePolicy are those of the policy, for every environment.
+	DevicePolicy settings.Rules `json:"devicePolicy"`
 	// Isolation is, by group, the isolation the policy imposes: true apart,
 	// false on the computer; a group absent is free.
 	Isolation map[string]bool `json:"isolation"`
@@ -2570,7 +2571,7 @@ func (a *App) indicators(e environments.Environment, s settings.Snapshot) bar.In
 	// What is turned off in the page of the environment leaves its bar, as
 	// USB, Bluetooth and the network do.
 	if e.ID != "" {
-		if slices.Contains(a.environmentRules(e.ID).Off, settings.KindKey(settings.BusUSB, settings.KindCamera)) {
+		if a.cameraClosed(e.ID) {
 			i.Camera = settings.CameraNone
 		}
 		sound := a.environmentAudio(e.ID)
@@ -2737,7 +2738,7 @@ func (a *App) snapshot() State {
 		Networks: d.Networks, SavedNetworks: d.SavedNetworks, NetworkError: d.NetworkError, WiFiRadio: d.WiFiRadio,
 		Ethernet: d.Ethernet, EthernetError: d.EthernetError, Power: a.power(),
 		Tunnels: d.Tunnels, Portal: portal, Internet: d.Internet, Devices: d.Devices, DevicesError: d.DevicesError, Bluetooth: d.Bluetooth, Pointer: a.Pointer.Current(), Keyboard: a.Keyboard.Current(), Display: a.Display.Current(), Lock: a.lockState(), Leaving: a.leavingNow(), Environment: environment, Output: output, Screens: screens, EnvironmentColors: environments.Colors(),
-		Environments: a.namedEnvironments(), EnvironmentScreens: map[string][]string(chosen), EnvironmentAudio: sound, EnvironmentPeripherals: peripherals, EnvironmentNetwork: network, RequiredIslets: a.requiredIslets(), RequiredHere: a.requiredHere(), WithdrawnIslets: a.withdrawnIslets(), CopyRefused: a.copyRefused(), ResetRefused: a.resetRefused(), RemovalRefused: a.removalRefused(), IsletPolicies: a.isletPolicies(), IsletChangesRefused: a.policy().IsletChangesRefused(), IsletCopiesRefused: a.policy().IsletCopiesRefused(), IsletResetsRefused: a.policy().IsletResetsRefused(), IsletRemovalsRefused: a.policy().IsletRemovalsRefused(), EnvironmentMultiScreen: multiScreen, EnvironmentMaxScreens: maxScreens, EnvironmentGroups: groups, Groups: knownGroups, GroupReleases: releases, GroupNames: names, GroupPolicies: groupPolicies, GroupImposed: groupImposed, StationRules: a.stationRules(), DevicePolicy: a.devicePolicy(), Isolation: a.computer().IsolationNow(), BluetoothBeforeOpening: a.computer().BluetoothBeforeOpeningOn(), StartAccessibility: a.startAccessibilityNow(), OrganizationBackground: a.organizationBackground(), EnvironmentRules: rules, HardenedKinds: settings.HardenedKinds, EnvironmentBackground: background, EnvironmentVirtualization: virtualization, EnvironmentSecureBoot: secureBoot, IsletSecureBootRequired: a.isletSecureBootRequired(), IsletGraphics3D: a.isletGraphics3D(), Passthrough: a.passthrough(), RememberedDocks: rememberedDocks, DockSetting: dockSetting, RetainedInputs: a.retainedInputs(),
+		Environments: a.namedEnvironments(), EnvironmentScreens: map[string][]string(chosen), EnvironmentAudio: sound, EnvironmentPeripherals: peripherals, EnvironmentNetwork: network, RequiredIslets: a.requiredIslets(), RequiredHere: a.requiredHere(), WithdrawnIslets: a.withdrawnIslets(), CopyRefused: a.copyRefused(), ResetRefused: a.resetRefused(), RemovalRefused: a.removalRefused(), IsletPolicies: a.isletPolicies(), IsletChangesRefused: a.policy().IsletChangesRefused(), IsletCopiesRefused: a.policy().IsletCopiesRefused(), IsletResetsRefused: a.policy().IsletResetsRefused(), IsletRemovalsRefused: a.policy().IsletRemovalsRefused(), EnvironmentMultiScreen: multiScreen, EnvironmentMaxScreens: maxScreens, EnvironmentGroups: groups, Groups: knownGroups, GroupReleases: releases, GroupNames: names, GroupPolicies: groupPolicies, GroupImposed: groupImposed, StationRules: a.stationRules(), DevicePolicy: shownRules(a.policy().DevicesNow()), Isolation: a.computer().IsolationNow(), BluetoothBeforeOpening: a.computer().BluetoothBeforeOpeningOn(), StartAccessibility: a.startAccessibilityNow(), OrganizationBackground: a.organizationBackground(), EnvironmentRules: rules, HardenedKinds: settings.HardenedKinds, EnvironmentBackground: background, EnvironmentVirtualization: virtualization, EnvironmentSecureBoot: secureBoot, IsletSecureBootRequired: a.isletSecureBootRequired(), IsletGraphics3D: a.isletGraphics3D(), Passthrough: a.passthrough(), RememberedDocks: rememberedDocks, DockSetting: dockSetting, RetainedInputs: a.retainedInputs(),
 		CanLogout: a.canLogout(),
 		Transfer:  a.transferSettings(), HighContrast: a.highContrast(), ScreenReader: a.screenReader(), StartupSound: a.startupSound(), VoiceSpeed: a.readerSpeed(), AccessibilityImposed: a.accessibilityImposed(), UpdateRules: a.updateRules(), ComputerLimits: a.computer().Limits(), AdminCodeRequired: a.computer().AdminCodeRequiredOn(), PersonLimits: a.policy().Limits(), BatteryGuard: a.batteryNow(), BatteryRules: a.batteryRules(), CodeRules: a.codeRules(), StartOff: a.startOff(), MemoryReserve: a.memoryReserve(), BlockedModules: a.blockedModules(), HardwareOff: a.hardwareOff(), SecureJournal: a.secureJournal(), JournalKeyWaiting: a.journalKeyWaiting(), TimeServers: a.timeServers(), OwnAddresses: a.computer().LocalAddressesAllowed(), JournalRetention: a.journalRetention(), ComputerErase: a.computerErase(), IsletUpdates: a.isletUpdatesShown(), MicrophoneUsedBy: a.microphoneUsedBy(), KeyCopy: a.keyCopy(), SystemUpdate: a.systemUpdateShown(), Organization: a.organization(), OrganizationSees: a.organizationSees(), OrganizationLink: a.organizationLink(), OrganizationAssistance: a.organizationAssistance(), OrganizationEditable: a.organizationEditable(), PolicyCatalogs: a.policyCatalogs(), Admin: a.admin(), Vault: a.vault(), Persons: a.persons(), PersonsAddable: a.personsAddable(), AdminShown: a.adminShownNow(), Holdings: a.holdings(), Firmware: a.firmware(), ReducedProtection: reducedProtection(d.Devices, a.holdings()), UnsupportedLinux: a.unsupportedLinux(), Problem: a.problem(d), Returning: a.inputsReturning(), PublicName: a.publicName(), EnvironmentBackups: backupChoices, BackupsImposed: backupsImposed, LastBackups: a.lastBackups(), HomeOrder: a.homeOrder(), HomeOrderImposed: a.homeOrderImposed(),
 		Locked: a.mdmLocks(),
@@ -2874,6 +2875,15 @@ func (a *App) buses(environment, bus string) bool {
 	return p.Bluetooth
 }
 
+// cameraClosed tells whether the rules close the camera to the islet id.
+func (a *App) cameraClosed(id string) bool {
+	if d := a.policy().IsletOf(a.isletKey(id)).DevicesNow(); d != nil && !d.Camera {
+		return true
+	}
+	given, mine := a.devicePlaces(id)
+	return devicekinds.ToIslet(given, mine, settings.KindCamera, settings.BusUSB, "", false) != ""
+}
+
 // hardening is what the user hardens of the device policy: the rules of the
 // station, and for each environment its buses and its rules.
 func (a *App) hardening() settings.Hardening {
@@ -2891,12 +2901,23 @@ func (a *App) hardening() settings.Hardening {
 			}
 			return ""
 		},
-		Station: func(d settings.Device) string { return a.stationRules().Reason(d.Kind, d.Bus, d.Identity) },
-		Bus:     a.buses,
+		Station: func(d settings.Device) string {
+			given, mine := a.devicePlaces("")
+			return devicekinds.Refusal(given, mine, d.Kind, d.Bus, d.Identity, false)
+		},
+		Bus: a.buses,
 		// An unknown islet lets nothing in.
 		Environment: func(environment string, d settings.Device) bool {
-			_, ok := environments.Find(environment)
-			return ok && a.environmentRules(environment).Reason(d.Kind, d.Bus, d.Identity) == ""
+			if _, ok := environments.Find(environment); !ok {
+				return false
+			}
+			if d.Kind == settings.KindCamera {
+				if i := a.policy().IsletOf(a.isletKey(environment)).DevicesNow(); i != nil && !i.Camera {
+					return false
+				}
+			}
+			given, mine := a.devicePlaces(environment)
+			return devicekinds.ToIslet(given, mine, d.Kind, d.Bus, d.Identity, false) == ""
 		},
 		Ask: a.askDevices,
 	}
@@ -2908,9 +2929,6 @@ func (a *App) hardening() settings.Hardening {
 func (a *App) setRules(id string, rules settings.Rules) error {
 	if err := rules.Validate(); err != nil {
 		return err
-	}
-	if id == "" {
-		rules = a.withinPolicy(rules)
 	}
 	if _, ok := environments.Find(id); id != "" && !ok {
 		return errors.New("Îlot inconnu.")

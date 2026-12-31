@@ -98,12 +98,12 @@ func TestUSBFunctionsUnread(t *testing.T) {
 		current functions
 		want    string
 	}{
-		{functions{storage}, devices.KindUnknown},
-		{functions{control, video}, devices.KindUnknown},
+		{functions{storage}, devices.KindUnreadable},
+		{functions{control, video}, devices.KindUnreadable},
 		{functions{keyboard, mouse}, devices.KindKeyboard},
 		{functions{mouse}, devices.KindMouse},
 		{functions{sound}, devices.KindAudio},
-		{nil, devices.KindUnknown},
+		{nil, devices.KindUnreadable},
 	} {
 		if kind, _ := devices.USBKind(0, devices.USBFunctions(dir, c.current)); kind != c.want {
 			t.Errorf("%v: %s, want %s", c.current, kind, c.want)

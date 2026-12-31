@@ -61,7 +61,7 @@ var (
 		ReasonUnplugged, ReasonIsletStopped, ReasonStopped, ReasonReserved, ReasonBusy, ReasonFailed}
 	deviceKinds = []string{devices.KindStorage, devices.KindSmartcard, devices.KindPrinter, devices.KindKeyboard,
 		devices.KindMouse, devices.KindNetwork, devices.KindAudio, devices.KindCamera, devices.KindPhone,
-		devices.KindComputer, devices.KindAdapter, devices.KindDock, devices.KindUPS, devices.KindOther, devices.KindUnknown}
+		devices.KindComputer, devices.KindAdapter, devices.KindDock, devices.KindUPS, devices.KindOther, devices.KindUnknown, devices.KindUnreadable}
 )
 
 // MaxSerial bounds a serial number, in characters: that of a USB string

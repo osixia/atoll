@@ -6,33 +6,28 @@ import (
 	"github.com/osixia/atoll/contracts/devices"
 )
 
-// The four parts of the rules of the devices, imposed for the computer,
-// make one floor; never proposed, never a person's.
+// The rules of the devices are imposed, for every islet and for one; they are
+// never proposed.
 func TestPolicyDevices(t *testing.T) {
-	p, err := Parse([]byte(`{"usbKindsOff":{"value":["usb/storage"],"imposed":true},"bluetoothKindsOff":{"value":["bluetooth/phone"],"imposed":true},
-		"allowedDevices":{"value":[{"bus":"usb","identity":"usb:1050:0407:","name":"YubiKey"}],"imposed":true},
-		"deniedDevices":{"value":[{"bus":"bluetooth","identity":"bluetooth:AA:BB:CC:DD:EE:FF","name":"Téléphone"}],"imposed":true}}`))
+	p, err := Parse([]byte(`{"deviceRules":{"value":[{"bus":"usb","kind":"storage","allowed":false},{"bus":"usb","identity":"usb:1234:9abc:","name":"Appareil","allowed":true}],"imposed":true}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := p.DevicesNow()
-	if d == nil || !d.Imposed || len(d.Value.Off) != 2 || len(d.Value.Allow) != 1 || len(d.Value.Deny) != 1 {
-		t.Fatalf("now: %+v", d)
+	given := devices.Places{All: p.DevicesNow()}
+	if devices.ToIslet(given, devices.Places{}, devices.KindStorage, devices.BusUSB, "usb:0781:5567:1", false) == "" ||
+		devices.ToIslet(given, devices.Places{}, devices.KindUnknown, devices.BusUSB, "usb:1234:9abc:", false) != "" {
+		t.Fatalf("rules: %+v", given)
 	}
-	if d.Value.Reason(devices.KindStorage, devices.BusUSB, "usb:0781:5567:1") == "" {
-		t.Fatal("a key let through")
-	}
-	if (Policy{}).DevicesNow() != nil || (Policy{USBKindsOff: &Setting[[]string]{Value: []string{}, Imposed: true}}).DevicesNow() == nil {
-		t.Fatal("given or not")
+	if (Policy{}).DevicesNow() != nil {
+		t.Fatal("rules without any given")
 	}
 	for _, bad := range []string{
-		`{"usbKindsOff":{"value":["usb/storage"]}}`,
-		`{"usbKindsOff":{"value":["bluetooth/phone"],"imposed":true}}`,
-		`{"usbKindsOff":{"value":["usb/network"],"imposed":true}}`,
-		`{"usbKindsOff":{"value":["usb/storage","usb/storage"],"imposed":true}}`,
-		`{"allowedDevices":{"value":[{"bus":"usb","identity":"usb:1050","name":"x"}],"imposed":true}}`,
-		`{"deniedDevices":{"value":[{"bus":"bluetooth","identity":"bluetooth:aa:bb","name":"x"}],"imposed":true}}`,
-		`{"devices":{"value":{"off":[]},"imposed":true}}`,
+		`{"deviceRules":{"value":[{"bus":"usb","kind":"storage","allowed":false}]}}`,
+		`{"deviceRules":{"value":[{"bus":"usb","kind":"network","allowed":true}],"imposed":true}}`,
+		`{"deviceRules":{"value":[{"bus":"usb","kind":"unknown","allowed":true}],"imposed":true}}`,
+		`{"deviceRules":{"value":[{"bus":"usb","kind":"storage","allowed":true},{"bus":"usb","kind":"storage","allowed":false}],"imposed":true}}`,
+		`{"deviceRules":{"value":[{"bus":"usb","identity":"usb:1050","allowed":true}],"imposed":true}}`,
+		`{"usbKindsOff":{"value":["usb/storage"],"imposed":true}}`,
 	} {
 		if _, err := Parse([]byte(bad)); err == nil {
 			t.Errorf("%s accepted", bad)

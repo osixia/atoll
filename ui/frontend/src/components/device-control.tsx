@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Bluetooth, Camera, CircleHelp, Ellipsis, CreditCard, EthernetPort, HardDrive, Headphones, Keyboard, KeyRound, Laptop, Monitor, Mouse, PlugZap, Printer, Smartphone, type LucideIcon } from 'lucide-react';
-import { refOf } from '@/lib/device-types';
-import { api, asksKeyboard, hostOnly, isInput, isletName, pending, waitingNow, type Bluetooth as BluetoothRadio, type DeviceKind, type DeviceRules, type EnvironmentStatus, type Peripheral, type State } from '@/bridge';
+import { ruleOf, rulesFor } from '@/lib/device-types';
+import { api, asksKeyboard, hostOnly, isInput, isletName, pending, waitingNow, type Bluetooth as BluetoothRadio, type DeviceKind, type DeviceRule, type EnvironmentStatus, type Peripheral, type State } from '@/bridge';
 import { useReserved } from '@/components/admin';
 import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/lib/utils';
@@ -14,7 +14,6 @@ import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle }
 import { Switch } from '@/components/ui/switch';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
-import { rulesOf } from '@/components/device-rules';
 import { Hint } from '@/components/hint';
 import { Announced } from '@/components/announced';
 import { menuSurface, menuRows } from '@/lib/surface';
@@ -29,7 +28,7 @@ type Run = (action: () => Promise<void>, options?: {free?: boolean}) => Promise<
 const kindIcons: Record<DeviceKind, LucideIcon> = {
   storage: HardDrive, smartcard: CreditCard, printer: Printer, keyboard: Keyboard, mouse: Mouse,
   network: EthernetPort, audio: Headphones, camera: Camera, phone: Smartphone, computer: Laptop,
-  adapter: Bluetooth, dock: Monitor, ups: PlugZap, other: KeyRound, unknown: CircleHelp,
+  adapter: Bluetooth, dock: Monitor, ups: PlugZap, other: KeyRound, unknown: CircleHelp, unreadable: CircleHelp,
 };
 
 // Why a device serves the host rather than one environment.
@@ -285,20 +284,20 @@ export const bluetoothSearching = (bluetooth: BluetoothRadio) => bluetooth.prese
 
 // Whether the islets are offered a device, the one choice of the full pages:
 // where it goes is chosen in the bar of an islet, when it is open. Turned
-// off, the device is in the black list of the station, never offered and
+// off, a rule of the person blocks it for every islet, never offered and
 // never waiting, and leaves its islet: after a confirmation that reminds to
-// eject a storage device. Without serial number, the black list names the
+// eject a storage device. Without serial number, the rule names the
 // model: the switch then holds for every device of it.
 export const offerable = (d: Peripheral) => !!d.identity && !isInput(d.kind) && d.kind !== 'adapter' && d.kind !== 'ups'
   && (!!d.notOffered || !d.refusal && d.allowed.length > 0);
-// locked: the black list is the policy's, greyed.
-export function OfferSwitch({device: d, islets = [], rules, locked = false, busy, run}: {device: Peripheral; islets?: Islet[]; rules?: DeviceRules; locked?: boolean; busy: boolean; run: Run}) {
+// locked: the policy blocks it, greyed.
+export function OfferSwitch({device: d, islets = [], rules, locked = false, busy, run}: {device: Peripheral; islets?: Islet[]; rules?: DeviceRule[]; locked?: boolean; busy: boolean; run: Run}) {
   const [confirming, setConfirming] = useState(false);
-  const current = rulesOf(rules);
   const offered = !d.notOffered;
-  const set = (next: boolean) => void run(() => api().SetStationRules({...current, deny: next
-    ? current.deny.filter(r => !(r.bus === d.bus && (r.identity === d.identity || r.identity.endsWith(':') && d.identity.startsWith(r.identity))))
-    : [...current.deny, refOf(d)]}));
+  const set = (next: boolean) => void run(async () => {
+    if (!next) return api().SetDeviceRule('', ruleOf(d, false), true);
+    for (const rule of rulesFor(rules, d)) if (!rule.allowed) await api().SetDeviceRule('', rule, false);
+  });
   const change = (next: boolean) => !next && d.attached && (d.kind === 'storage' || d.kind === 'camera') ? setConfirming(true) : set(next);
   // Said beside it: alone at the end of a row, a switch tells nothing.
   const toggle = <span className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -322,7 +321,7 @@ export function OfferSwitch({device: d, islets = [], rules, locked = false, busy
 // Bluetooth, the answer of a keyboard, and whether the islets are offered it.
 // These pages say where a device is in words, not in the colour of its
 // islet: every connected device has the violet frame (colors unused).
-export function FullDeviceItem({device: d, environments, rules, state, busy, run}: {device: Peripheral; colors?: Record<string, string>; environments: EnvironmentStatus[]; rules?: DeviceRules; state?: State; busy: boolean; run: Run}) {
+export function FullDeviceItem({device: d, environments, rules, state, busy, run}: {device: Peripheral; colors?: Record<string, string>; environments: EnvironmentStatus[]; rules?: DeviceRule[]; state?: State; busy: boolean; run: Run}) {
   const bluetooth = d.bus === 'bluetooth';
   // Waiting while no islet that may receive it is open: nothing to do yet.
   // Around and not paired: its button revealed under the pointer.
@@ -333,7 +332,7 @@ export function FullDeviceItem({device: d, environments, rules, state, busy, run
       {(asksKeyboard(d) || d.declined) && <KeyboardAnswer device={d} busy={busy} run={run}/>}
       {d.lend && state && <LendActions device={d} state={state} busy={busy} run={run}/>}
       {stoppable(d) && <StopKeyboardButton device={d} busy={busy} run={run}/>}
-      {offerable(d) && <OfferSwitch device={d} islets={environments} rules={rules} locked={!!state?.devicePolicy?.denied} busy={busy} run={run}/>}
+      {offerable(d) && <OfferSwitch device={d} islets={environments} rules={rules} locked={rulesFor(state?.devicePolicy, d)[0]?.allowed === false} busy={busy} run={run}/>}
       {bluetooth && d.paired && <>
         <ConnectButton device={d} busy={busy} run={run}/>
         <ForgetMenu name={d.label} busy={busy} forget={() => void run(() => api().ForgetBluetooth(d.id))}/>

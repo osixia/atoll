@@ -60,17 +60,13 @@ type Islet struct {
 	Microphone *Setting[Permission] `json:"microphone,omitempty"`
 	Speakers   *Setting[Permission] `json:"speakers,omitempty"`
 	// USB, Bluetooth and Camera let it receive devices of these, each
-	// forbidden on its own; the four parts of its own rules, each imposed
-	// as it is, as those of the whole computer (devices.go): the USB kinds
-	// and the Bluetooth kinds turned off, the only devices accepted, the
-	// devices never accepted. DevicesNow puts them together.
-	USB               *Setting[Permission]    `json:"usb,omitempty"`
-	Bluetooth         *Setting[Permission]    `json:"bluetooth,omitempty"`
-	Camera            *Setting[Permission]    `json:"camera,omitempty"`
-	USBKindsOff       *Setting[[]string]      `json:"usbKindsOff,omitempty"`
-	BluetoothKindsOff *Setting[[]string]      `json:"bluetoothKindsOff,omitempty"`
-	AllowedDevices    *Setting[[]devices.Ref] `json:"allowedDevices,omitempty"`
-	DeniedDevices     *Setting[[]devices.Ref] `json:"deniedDevices,omitempty"`
+	// forbidden on its own; DeviceRules are its own rules, imposed, which
+	// come before those of every islet (devices.go). DevicesNow puts them
+	// together.
+	USB         *Setting[Permission]    `json:"usb,omitempty"`
+	Bluetooth   *Setting[Permission]    `json:"bluetooth,omitempty"`
+	Camera      *Setting[Permission]    `json:"camera,omitempty"`
+	DeviceRules *Setting[devices.Rules] `json:"deviceRules,omitempty"`
 	// FileSending and ClipboardSending are its share of the sends between
 	// islets, within the rules of the whole computer.
 	FileSending      *Setting[IsletSending] `json:"fileSending,omitempty"`
@@ -240,36 +236,24 @@ type Permission bool
 func (a Permission) Harden(b Permission) Permission { return a && b }
 func (a Permission) Within(floor Permission) bool   { return !bool(a) || bool(floor) }
 
-// IsletDevices are the buses an islet may receive devices from, and its
-// own rules beside those of the whole computer.
+// IsletDevices are the buses and the camera an islet may use, and its own
+// rules, which come before those of every islet.
 type IsletDevices struct {
-	USB       bool          `json:"usb"`
-	Bluetooth bool          `json:"bluetooth"`
-	Rules     devices.Rules `json:"rules"`
-}
-
-func (a IsletDevices) Harden(b IsletDevices) IsletDevices {
-	return IsletDevices{USB: a.USB && b.USB, Bluetooth: a.Bluetooth && b.Bluetooth, Rules: a.Rules.Harden(b.Rules)}
-}
-
-func (a IsletDevices) Within(floor IsletDevices) bool {
-	return (!a.USB || floor.USB) && (!a.Bluetooth || floor.Bluetooth) && a.Rules.Within(floor.Rules)
+	USB, Bluetooth, Camera bool
+	Rules                  devices.Rules
 }
 
 // DevicesNow puts together what the islet i (IsletOf) imposes on its
-// devices, nil for nothing: the buses and the camera it may not use, and
-// its own rules, a floor the person's only harden.
-func (i Islet) DevicesNow() *Setting[IsletDevices] {
-	off := func(s *Setting[Permission]) bool { return s != nil && s.Imposed && !bool(s.Value) }
-	r, given := deviceParts(i.USBKindsOff, i.BluetoothKindsOff, i.AllowedDevices, i.DeniedDevices, false)
-	d := IsletDevices{USB: !off(i.USB), Bluetooth: !off(i.Bluetooth), Rules: r}
-	if camera := devices.KindKey(devices.BusUSB, devices.KindCamera); off(i.Camera) && !slices.Contains(d.Rules.Off, camera) {
-		d.Rules.Off = append(d.Rules.Off, camera)
-	}
-	if !given && d.USB && d.Bluetooth && !off(i.Camera) {
+// devices, nil for nothing.
+func (i Islet) DevicesNow() *IsletDevices {
+	may := func(s *Setting[Permission]) bool { return s == nil || !s.Imposed || bool(s.Value) }
+	d := IsletDevices{USB: may(i.USB), Bluetooth: may(i.Bluetooth), Camera: may(i.Camera)}
+	if Imposed(i.DeviceRules, false) {
+		d.Rules = i.DeviceRules.Value
+	} else if d.USB && d.Bluetooth && d.Camera {
 		return nil
 	}
-	return &Setting[IsletDevices]{Value: d, Imposed: true}
+	return &d
 }
 
 // IsletSending is whether an islet sends, receives, and, for copied text
@@ -383,7 +367,7 @@ func (p Policy) validateIslets() error {
 		if r.CPUs != nil && (r.CPUs.Value < 1 || r.CPUs.Value > maxCPUs) {
 			return fmt.Errorf("processeurs de %s invalides", key)
 		}
-		if err := validateDeviceParts(r.USBKindsOff, r.BluetoothKindsOff, r.AllowedDevices, r.DeniedDevices, p.Imposed); err != nil {
+		if err := validateDevices(r.DeviceRules, p.Imposed); err != nil {
 			return fmt.Errorf("périphériques de %s : %w", key, err)
 		}
 		if r.AutomaticBackupsKept != nil {
@@ -431,7 +415,7 @@ func validName(name string) bool {
 // normalized gives each setting of the islet its own imposed mark.
 func (r Islet) normalized(all bool) Islet {
 	return Islet{Image: r.Image, Tag: r.Tag, InitialImage: r.InitialImage, InitialName: r.InitialName, InitialTag: r.InitialTag, Name: fold(r.Name, all), Installed: fold(r.Installed, all), MemoryMiB: fold(r.MemoryMiB, all), CPUs: fold(r.CPUs, all), Microphone: fold(r.Microphone, all), Speakers: fold(r.Speakers, all), USB: fold(r.USB, all), Bluetooth: fold(r.Bluetooth, all), Camera: fold(r.Camera, all),
-		USBKindsOff: fold(r.USBKindsOff, all), BluetoothKindsOff: fold(r.BluetoothKindsOff, all), AllowedDevices: fold(r.AllowedDevices, all), DeniedDevices: fold(r.DeniedDevices, all),
+		DeviceRules: fold(r.DeviceRules, all),
 		FileSending: fold(r.FileSending, all), ClipboardSending: fold(r.ClipboardSending, all), Network: fold(r.Network, all), Copies: fold(r.Copies, all), Resets: fold(r.Resets, all), Removals: fold(r.Removals, all), MultiScreen: fold(r.MultiScreen, all), Color: fold(r.Color, all), Icon: fold(r.Icon, all), AutomaticBackups: fold(r.AutomaticBackups, all), AutomaticBackupsKept: fold(r.AutomaticBackupsKept, all),
 		Renew: fold(r.Renew, all), RenewBackup: fold(r.RenewBackup, all), PreviousDays: fold(r.PreviousDays, all), CloseSeconds: fold(r.CloseSeconds, all), Background: fold(r.Background, all), Virtualization: fold(r.Virtualization, all), SecureBoot: fold(r.SecureBoot, all), Graphics3D: fold(r.Graphics3D, all)}
 }

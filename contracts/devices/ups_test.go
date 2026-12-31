@@ -26,12 +26,12 @@ func TestIsUPS(t *testing.T) {
 }
 
 func TestWithUPS(t *testing.T) {
-	for _, kind := range []string{KindOther, KindStorage, KindCamera, KindSmartcard, KindPrinter} {
+	for _, kind := range []string{KindOther, KindStorage, KindCamera, KindSmartcard, KindPrinter, KindUnknown} {
 		if got := WithUPS(kind, true); got != KindUPS {
 			t.Errorf("%s: %s", kind, got)
 		}
 	}
-	for _, kind := range []string{KindUnknown, KindNetwork, KindKeyboard} {
+	for _, kind := range []string{KindUnreadable, KindNetwork, KindKeyboard} {
 		if got := WithUPS(kind, true); got != kind {
 			t.Errorf("%s: %s", kind, got)
 		}

@@ -1,10 +1,12 @@
 import { Announced } from '@/components/announced';
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { Bluetooth, Usb, X } from 'lucide-react';
-import type { Bus, DeviceRef, DeviceRules, Peripheral } from '@/bridge';
+import { api, type Bus, type DeviceRule, type State } from '@/bridge';
+import { DeviceKindLock, isletRules, mdmLock, settingRules } from '@/components/admin-rules';
+import { setBy, type SettingKey } from '@/lib/organization';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/dialog';
 import { Hint } from '@/components/hint';
-import { refNames, refOf } from '@/lib/device-types';
+import { ruleNames, ruleOf, sameRule } from '@/lib/device-types';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from '@/components/ui/item';
@@ -13,83 +15,118 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Segment, Segments } from '@/components/segments';
 
-// The kinds the rules can turn off, by KindKey.
+type Run = (action: () => Promise<void>) => Promise<void>;
+
+// The kinds a rule can name, by KindKey.
 const kindLabels: Record<string, string> = {
   'usb/storage': 'Stockage (clés, disques)', 'usb/smartcard': 'Lecteurs de carte à puce', 'usb/printer': 'Imprimantes',
   'usb/other': 'Autres (clés de sécurité…)', 'bluetooth/phone': 'Téléphones', 'bluetooth/computer': 'Ordinateurs', 'bluetooth/other': 'Autres',
 };
 
-const busIcon = (bus: Bus) => bus === 'usb' ? Usb : Bluetooth;
+// The rules of a side, the policy or the person, for every islet and for the
+// islet id, whose own come first; none when id is empty.
+export interface Sides { given: DeviceRule[][]; mine: DeviceRule[][] }
+export const sidesOf = (state: State, id: string): Sides => ({
+  given: [...id ? [state.isletPolicies?.[id]?.devices ?? []] : [], state.devicePolicy ?? []],
+  mine: [...id ? [state.environmentRules?.[id] ?? []] : [], state.stationRules ?? []],
+});
 
-// Rules without null lists, as Go sends empty ones.
-export const rulesOf = (r?: DeviceRules) => ({off: r?.off ?? [], allow: r?.allow ?? [], deny: r?.deny ?? []});
+// Whether a side lets in a type: its nearest rule, or yes without any.
+const kindAllowed = (places: DeviceRule[][], kind: DeviceRule) => places.map(rules => sameRule(rules, kind)).find(Boolean)?.allowed ?? true;
 
-// The kinds of a bus, each on unless the rules turn it off. A kind the
-// station turns off stays off here.
-export function KindChecks({bus, kinds, rules, closed = [], locked = false, busy, change}: {
-  bus: Bus; kinds: string[]; rules: DeviceRules; closed?: string[]; locked?: boolean; busy: boolean; change(rules: DeviceRules): void;
-}) {
-  const r = rulesOf(rules);
-  return <div className="grid gap-2">
-    {kinds.filter(k => k.startsWith(`${bus}/`) && k !== 'usb/camera').map(k => {
-      const shut = closed.includes(k);
-      const id = `kind-${k.replace('/', '-')}-${closed.length}`;
-      return <div key={k} className="flex items-center gap-2">
-        <Checkbox id={id} checked={!shut && !r.off.includes(k)} disabled={busy || shut || locked}
-          onCheckedChange={on => change({...r, off: on === true ? r.off.filter(o => o !== k) : [...r.off, k]})}/>
-        <Label htmlFor={id} className={shut ? 'text-muted-foreground' : undefined}>{kindLabels[k] ?? k}{shut && ' · désactivé sur cet ordinateur'}</Label>
+// The types of a bus, each on unless a rule blocks it. The policy blocks for
+// everyone, greyed; the lock of the administrator is beside each.
+function KindChecks({state, id, bus, busy, run}: {state: State; id: string; bus: Bus; busy: boolean; run: Run}) {
+  const {given, mine} = sidesOf(state, id);
+  // Phones and computers in Bluetooth are the computer's, never an islet's.
+  const kinds = state.hardenedKinds.filter(k => k.startsWith(`${bus}/`) && k !== 'usb/camera' && !(id && (k === 'bluetooth/phone' || k === 'bluetooth/computer')));
+  return <div className="grid gap-1">
+    {kinds.map(k => {
+      const kind = {bus, kind: k.slice(bus.length + 1) as DeviceRule['kind']};
+      const blocked = !kindAllowed(given, {...kind, allowed: true});
+      const field = `kind-${id}-${bus}-${kind.kind}`;
+      // A rule is kept only where it says other than the general ones.
+      const set = (places: DeviceRule[][], change: typeof SetRule) => (allowed: boolean) =>
+        void run(() => change(id, {...kind, allowed}, allowed !== kindAllowed(places.slice(1), {...kind, allowed})));
+      return <div key={k} className="flex min-h-8 items-center gap-2">
+        <Checkbox id={field} checked={!blocked && kindAllowed(mine, {...kind, allowed: true})} disabled={busy || blocked}
+          onCheckedChange={on => set(mine, SetRule)(on === true)}/>
+        <Label htmlFor={field} className={blocked ? 'text-muted-foreground' : undefined}>{kindLabels[k] ?? k}{blocked && ` · bloqué ${setBy(state, ruleKeys(state, id, given, {...kind, allowed: false}))}`}</Label>
+        <DeviceKindLock state={state} id={id} what={`« ${kindLabels[k] ?? k} »`} blocked={blocked} busy={busy} set={set(given, SetPolicyRule)}/>
       </div>;
     })}
   </div>;
 }
 
-// A white or black list of devices: devices already seen are added from the
-// devices of the host, by their identity.
-// Locked by the policy, it is shown greyed; a device not plugged in is
-// typed by hand (DeviceRefDialog).
-function DeviceList({title, description, refs, devices, lock, locked = false, busy, change}: {
-  title: string; description: string; refs: DeviceRef[]; devices: Peripheral[]; lock?: ReactNode; locked?: boolean; busy: boolean; change(refs: DeviceRef[]): void;
-}) {
+const SetRule = (id: string, rule: DeviceRule, on: boolean) => api().SetDeviceRule(id, rule, on);
+const SetPolicyRule = (id: string, rule: DeviceRule, on: boolean) => api().SetPolicyDeviceRule(id, rule, on);
+
+// The document that gives a rule of the policy: the entry of the islet, or
+// the rules of every islet.
+const ruleKeys = (state: State, id: string, given: DeviceRule[][], rule: DeviceRule): SettingKey => id && sameRule(given[0], rule) ? 'islets' : 'deviceRules';
+
+// The rules for a device or a model, those of the policy then the person's,
+// in one list: each lets in or blocks. In the administrator mode, what is
+// added goes to the policy, for everyone; the policy alone lets in a device
+// this computer does not recognise, offered there only.
+function RuleList({state, id, busy, run}: {state: State; id: string; busy: boolean; run: Run}) {
   const [typing, setTyping] = useState(false);
-  const candidates = devices.filter(d => d.identity && !refs.some(r => r.identity === d.identity));
-  const add = (ref: DeviceRef) => { if (!refs.some(r => r.bus === ref.bus && r.identity === ref.identity)) change([...refs, ref]); };
+  const {given, mine} = sidesOf(state, id);
+  const key: SettingKey = id ? 'islets' : 'deviceRules';
+  const admin = (id ? isletRules(state, id) : settingRules(state)) && mdmLock(state, key) !== 'all';
+  const own = admin ? given[0] : mine[0];
+  const change = admin ? SetPolicyRule : SetRule;
+  const lines = [...given[0].map(rule => ({rule, policy: true})), ...mine[0].map(rule => ({rule, policy: false}))].filter(l => l.rule.identity);
+  // Only devices that can go to an islet are worth a rule.
+  const candidates = state.devices.filter(d => d.identity && d.kind !== 'camera' && !sameRule(own, ruleOf(d, true))
+    && (d.allowed.length > 0 || d.hardened || !!d.attached || admin && d.kind === 'unknown'));
   return <div className="grid gap-2">
     <div className="grid gap-1">
-      <div className="flex min-h-8 items-center gap-1"><Label>{title}</Label>{lock}</div>
-      <p className="text-sm text-muted-foreground">{description}</p>
+      <Label>Périphériques précis</Label>
+      <p className="text-sm text-muted-foreground">Ces choix passent avant ceux par type.{admin && ' Ce que vous ajoutez maintenant vaut pour tout le monde.'}</p>
     </div>
-    {refs.length > 0 && <ItemGroup className="gap-2">
-      {refs.map(r => {
-        const Icon = busIcon(r.bus);
-        const {name, announced} = refNames(r);
-        return <Item key={`${r.bus}-${r.identity}`} variant="outline" size="sm">
+    {lines.length > 0 && <ItemGroup className="gap-2">
+      {lines.map(({rule: r, policy}) => {
+        const Icon = r.bus === 'usb' ? Usb : Bluetooth;
+        const {name, announced} = ruleNames(r);
+        const said = announced ? `${name} (nom annoncé : ${announced})` : name;
+        const fixed = policy && !admin;
+        const put = policy ? SetPolicyRule : SetRule;
+        return <Item key={`${policy}-${r.bus}-${r.identity}`} variant="outline" size="sm">
           <ItemMedia className="[&_svg]:size-4"><Icon/></ItemMedia>
           <ItemContent>
             <ItemTitle>{name}</ItemTitle>
             <Announced name={announced} prominent={r.bus === 'bluetooth'}/>
-            <ItemDescription>{r.identity.endsWith(':') ? 'Tous les périphériques de ce modèle' : r.identity}</ItemDescription>
+            <ItemDescription>{r.identity!.endsWith(':') ? 'Tous les périphériques de ce modèle' : r.identity}{policy && ` · réglé ${setBy(state, key)}`}</ItemDescription>
           </ItemContent>
           <ItemActions>
-            <Hint label="Retirer de la liste">
-              <Button variant="ghost" size="icon-sm" aria-label={`Retirer ${announced ? `${name} (nom annoncé : ${announced})` : name}`} disabled={busy}
-                onClick={() => change(refs.filter(o => o !== r))} className={locked ? 'invisible' : undefined}><X/></Button>
-            </Hint>
+            {fixed ? <span className="text-sm text-muted-foreground">{r.allowed ? 'Autorisé' : 'Bloqué'}</span> : <>
+              <Segments size="sm" value={r.allowed ? 'yes' : 'no'} disabled={busy} aria-label={`Règle pour ${said}`}
+                onValueChange={v => { if (v) void run(() => put(id, {...r, allowed: v === 'yes'}, true)); }}>
+                <Segment value="yes">Autorisé</Segment>
+                <Segment value="no">Bloqué</Segment>
+              </Segments>
+              <Hint label="Retirer de la liste">
+                <Button variant="ghost" size="icon-sm" aria-label={`Retirer ${said}`} disabled={busy} onClick={() => void run(() => put(id, r, false))}><X/></Button>
+              </Hint>
+            </>}
           </ItemActions>
         </Item>;
       })}
     </ItemGroup>}
     {/* The key changes after each addition, so that the choice empties. */}
-    {!locked && <div className="flex flex-wrap gap-2">
-      <Select key={refs.length} disabled={busy || candidates.length === 0} onValueChange={identity => {
+    <div className="flex flex-wrap gap-2">
+      <Select key={lines.length} disabled={busy || candidates.length === 0} onValueChange={identity => {
         const d = candidates.find(c => c.identity === identity);
-        if (d) add(refOf(d));
+        // The other of what it is now, changed on its line.
+        if (d) void run(() => change(id, ruleOf(d, id ? !d.allowed.includes(id) : d.allowed.length === 0), true));
       }}>
         <SelectTrigger className="w-full sm:w-72"><SelectValue placeholder={candidates.length ? 'Ajouter un périphérique' : 'Aucun autre périphérique connu'}/></SelectTrigger>
         <SelectContent>{candidates.map(d => <SelectItem key={d.identity} value={d.identity}><span>{d.name}<Announced name={d.announced} prominent={d.bus === 'bluetooth'}/></span></SelectItem>)}</SelectContent>
       </Select>
       <Button variant="ghost" size="sm" disabled={busy} onClick={() => setTyping(true)}>Saisir…</Button>
-    </div>}
-    {typing && <DeviceRefDialog title={title} onAdd={ref => { add(ref); setTyping(false); }} onClose={() => setTyping(false)}/>}
+    </div>
+    {typing && <DeviceRuleDialog onAdd={rule => { setTyping(false); void run(() => change(id, rule, true)); }} onClose={() => setTyping(false)}/>}
   </div>;
 }
 
@@ -98,7 +135,8 @@ function DeviceList({title, description, refs, devices, lock, locked = false, bu
 // for this one only; in Bluetooth its address.
 const hex4 = /^[0-9a-f]{4}$/;
 const address = /^[0-9A-F]{2}(:[0-9A-F]{2}){5}$/;
-function DeviceRefDialog({title, onAdd, onClose}: {title: string; onAdd(ref: DeviceRef): void; onClose(): void}) {
+function DeviceRuleDialog({onAdd, onClose}: {onAdd(rule: DeviceRule): void; onClose(): void}) {
+  const [allowed, setAllowed] = useState(true);
   const [bus, setBus] = useState<Bus>('usb');
   const [vendor, setVendor] = useState('');
   const [product, setProduct] = useState('');
@@ -113,12 +151,16 @@ function DeviceRefDialog({title, onAdd, onClose}: {title: string; onAdd(ref: Dev
   const label = name.trim() || (bus === 'usb' ? `${v}:${p}` : m);
   return <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
     <DialogContent>
-      <form className="grid gap-4" onSubmit={event => { event.preventDefault(); if (identity) onAdd({bus, identity, name: label.slice(0, 128)}); }}>
+      <form className="grid gap-4" onSubmit={event => { event.preventDefault(); if (identity) onAdd({bus, identity, name: label.slice(0, 128), allowed}); }}>
         <DialogHeader>
           <DialogTitle>Saisir un périphérique</DialogTitle>
-          <DialogDescription>{`Pour « ${title} », branché ou non.`}</DialogDescription>
+          <DialogDescription>Branché ou non.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-3">
+          <Segments value={allowed ? 'yes' : 'no'} onValueChange={v => { if (v) setAllowed(v === 'yes'); }} className="w-full" aria-label="Règle">
+            <Segment value="yes" className="flex-1">Autorisé</Segment>
+            <Segment value="no" className="flex-1">Bloqué</Segment>
+          </Segments>
           <Segments value={bus} onValueChange={b => { if (b) setBus(b as Bus); }} className="w-full" aria-label="Type de connexion">
             <Segment value="usb" className="flex-1">USB</Segment>
             <Segment value="bluetooth" className="flex-1">Bluetooth</Segment>
@@ -158,24 +200,14 @@ function DeviceRefDialog({title, onAdd, onClose}: {title: string; onAdd(ref: Dev
   </Dialog>;
 }
 
-// The white and black lists of a set of rules. For every islet at once (the
-// devices page), the black list is also the switch of each device, there
-// while it is plugged in; the list keeps those unplugged in view. locks,
-// the locks of the administrator beside their titles; locked, a list the
-// policy imposes, greyed.
-export function DeviceLists({rules, devices, busy, change, locks, locked = {}}: {
-  rules: DeviceRules; devices: Peripheral[]; busy: boolean; change(rules: DeviceRules): void;
-  locks?: {allow?: ReactNode; deny?: ReactNode}; locked?: {allow?: boolean; deny?: boolean};
-}) {
-  const r = rulesOf(rules);
-  // Only devices that can go to an environment are worth a list.
-  const known = devices.filter(d => d.kind !== 'camera' && (d.allowed.length > 0 || d.hardened || !!d.attached));
-  return <div className="grid gap-6">
-    <DeviceList title="Seulement ces périphériques" busy={busy} refs={r.allow} devices={known} lock={locks?.allow} locked={locked.allow}
-      description="S’il y en a en USB ou en Bluetooth, seuls ceux-là y sont acceptés."
-      change={allow => change({...r, allow})}/>
-    <DeviceList title="Jamais ces périphériques" busy={busy} refs={r.deny} devices={known} lock={locks?.deny} locked={locked.deny}
-      description="Ces périphériques ne sont jamais acceptés, branchés ou non."
-      change={deny => change({...r, deny})}/>
+// The rules of the devices of every islet (id empty) or of one: by type, on
+// the buses it receives, then by device.
+export function DeviceRules({state, id = '', usb = true, bluetooth = true, busy, run}: {state: State; id?: string; usb?: boolean; bluetooth?: boolean; busy: boolean; run: Run}) {
+  return <div className="grid w-full gap-6">
+    {(usb || bluetooth) && <div className="grid gap-6 sm:grid-cols-2">
+      {usb && <div className="grid content-start gap-2"><Label>USB</Label><KindChecks state={state} id={id} bus="usb" busy={busy} run={run}/></div>}
+      {bluetooth && <div className="grid content-start gap-2"><Label>Bluetooth</Label><KindChecks state={state} id={id} bus="bluetooth" busy={busy} run={run}/></div>}
+    </div>}
+    <RuleList state={state} id={id} busy={busy} run={run}/>
   </div>;
 }

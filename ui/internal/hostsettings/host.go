@@ -8,6 +8,7 @@
 package hostsettings
 
 import (
+	"cmp"
 	"github.com/osixia/atoll/contracts/agentipc"
 	"github.com/osixia/atoll/contracts/devices"
 
@@ -669,20 +670,33 @@ func deviceSupport(it item) (allowed []string, refusal string) {
 	return nil, refusal
 }
 
-// allowedFor is the policy of a device, hardened by the user: the rules of
-// the station refuse it, or the environments that do not let it in are
-// left out. The caller holds h.mu.
+// allowedFor is the environments that may receive a device, by the rules, and
+// why none may. The rules of an islet come before those of every islet: a
+// device these refuse may still go there. The caller holds h.mu.
 func (h *Host) allowedFor(it item) (allowed []string, refusal string) {
-	allowed, refusal = deviceSupport(it)
+	support, base := deviceSupport(it)
 	d := settings.Device{Name: it.Name, Kind: it.Kind, Bus: it.Bus, Identity: it.Identity}
-	// A kind the computer keeps that the rules may turn off, such as phones
-	// in Bluetooth, follows them too.
-	if refusal == "" && (len(allowed) > 0 || slices.Contains(settings.HardenedKinds, settings.KindKey(it.Bus, it.Kind))) {
-		if r := h.hard.Refusal(d); r != "" {
-			return nil, r
+	// The policy alone lets in a device of an unknown kind.
+	if it.Kind == settings.KindUnknown && it.Bus == settings.BusUSB && h.hard.Environment != nil {
+		support = environments()
+	}
+	if len(support) == 0 {
+		// A kind the computer keeps that a rule may name, such as phones in
+		// Bluetooth, follows them too.
+		if base == "" && slices.Contains(settings.HardenedKinds, settings.KindKey(it.Bus, it.Kind)) {
+			return nil, h.hard.Refusal(d)
+		}
+		return nil, base
+	}
+	if h.hard.Disabled != nil {
+		if r := h.hard.Disabled(d); r != "" {
+			return nil, cmp.Or(base, r)
 		}
 	}
-	return h.hard.Keep(allowed, d), refusal
+	if allowed = h.hard.Keep(support, d); len(allowed) > 0 {
+		return allowed, ""
+	}
+	return allowed, cmp.Or(base, h.hard.Refusal(d))
 }
 
 // Harden sets what the user hardens of the device policy; the devices given

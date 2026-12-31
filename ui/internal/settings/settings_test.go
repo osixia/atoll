@@ -62,32 +62,6 @@ func TestDestination(t *testing.T) {
 	}
 }
 
-func TestRules(t *testing.T) {
-	stick := Device{Bus: BusUSB, Kind: KindStorage, Identity: "usb:0781:5583:4C530001"}
-	other := Device{Bus: BusUSB, Kind: KindStorage, Identity: "usb:0781:5583:99"}
-	headset := Device{Bus: BusBluetooth, Kind: KindAudio, Identity: "bluetooth:AC:80"}
-	for _, tc := range []struct {
-		name  string
-		rules Rules
-		d     Device
-		want  string
-	}{
-		{"no rule", Rules{}, stick, ""},
-		{"kind off", Rules{Off: []string{KindKey(BusUSB, KindStorage)}}, stick, "type désactivé"},
-		{"kind off on the other bus", Rules{Off: []string{KindKey(BusBluetooth, KindAudio)}}, stick, ""},
-		{"black list", Rules{Deny: []DeviceRef{{Bus: BusUSB, Identity: stick.Identity}}}, stick, NotOffered},
-		{"white list", Rules{Allow: []DeviceRef{{Bus: BusUSB, Identity: stick.Identity}}}, stick, ""},
-		{"out of the white list", Rules{Allow: []DeviceRef{{Bus: BusUSB, Identity: stick.Identity}}}, other, "hors de la liste blanche"},
-		{"white list of the other bus", Rules{Allow: []DeviceRef{{Bus: BusUSB, Identity: stick.Identity}}}, headset, ""},
-		{"model in the white list", Rules{Allow: []DeviceRef{{Bus: BusUSB, Identity: "usb:0781:5583:"}}}, other, ""},
-		{"black list wins", Rules{Allow: []DeviceRef{{Bus: BusUSB, Identity: "usb:0781:5583:"}}, Deny: []DeviceRef{{Bus: BusUSB, Identity: other.Identity}}}, other, NotOffered},
-	} {
-		if got := tc.rules.Reason(tc.d.Kind, tc.d.Bus, tc.d.Identity); got != tc.want {
-			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
-		}
-	}
-}
-
 func TestGlobalRestrictionAlsoBlocksCameras(t *testing.T) {
 	called := false
 	h := Hardening{Disabled: func(d Device) string {

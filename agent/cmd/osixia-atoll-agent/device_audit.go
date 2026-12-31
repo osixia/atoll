@@ -33,10 +33,11 @@ func auditUSBAt(usb interface{ Agent() *agentv1.UsbVm }, busID, target, decision
 // rulesReason is the reason of a refusal of d by deviceRules.refusal: what
 // Osixia Atoll keeps to the computer, or the rules.
 func rulesReason(d *agentv1.UsbDevice) string {
-	if toIslets, refusal := devices.Admitted(usbKind(d), d.WifiAdapter); refusal != "" || !toIslets {
-		return mdmjournal.ReasonReserved
+	kind := usbKind(d)
+	if toIslets, _ := devices.Admitted(kind, d.WifiAdapter); toIslets || kind == devices.KindUnknown {
+		return mdmjournal.ReasonRules
 	}
-	return mdmjournal.ReasonRules
+	return mdmjournal.ReasonReserved
 }
 
 // auditBluetooth writes the decision on the Bluetooth device r names, a

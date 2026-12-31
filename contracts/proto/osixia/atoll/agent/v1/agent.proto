@@ -294,23 +294,23 @@ message DeviceRules {
   map<string, IsletDeviceRules> islets = 2;
 }
 
-// DeviceRuleSet: kinds turned off (bus/kind), a white list, which, holding
-// devices of a bus, lets only them through on it, and a black list.
+// DeviceRuleSet are the rules of every islet, or of one, no two naming the
+// same.
 message DeviceRuleSet {
-  repeated string off = 1;
-  repeated DeviceRef allow = 2;
-  repeated DeviceRef deny = 3;
+  reserved 1, 2, 3;
+  repeated DeviceRule rules = 4;
 }
 
-// DeviceRef designates a device by the identity it declares
-// ("usb:vendor:product:serial", "bluetooth:address", ending with ":" for a
-// whole model); its name is only shown, as its kind, the one it was shown as
-// when the rule was made (contracts/devices, ShownKinds), empty when not known.
-message DeviceRef {
+// DeviceRule lets in or blocks what it names (contracts/devices, Rule): the
+// device of an identity ("usb:vendor:product:serial", "bluetooth:address",
+// ending with ":" for a whole model), its name and its kind only shown, or,
+// without identity, every device of the kind.
+message DeviceRule {
   string bus = 1;
   string identity = 2;
   string name = 3;
   string kind = 4;
+  bool allowed = 5;
 }
 
 // Archipelagos are the archipelagos of the islets (ARCHITECTURE.md 10.2,

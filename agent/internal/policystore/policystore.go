@@ -129,8 +129,11 @@ func Open(dir string) (*Store, error) {
 // the start; the administrator gives them again to the computer. The
 // catalogs added and removed went to the space of the person
 // (ARCHITECTURE.md 12.9): to add, or remove, again. The islet by
-// default is no more.
-var leftPolicy = []string{"publicName", "isolation", "updateDownloadDeferral", "updateInstallDeferral", "updateMaxAge", "organization", "revokedKeys", "background", "catalogs", "catalogsRemoved", "defaultIslet"}
+// default is no more. The four lists of devices became one, deviceRules
+// (ARCHITECTURE.md 10.4), those of the islets too (leftIslet): to set again.
+var leftPolicy = append([]string{"publicName", "isolation", "updateDownloadDeferral", "updateInstallDeferral", "updateMaxAge", "organization", "revokedKeys", "background", "catalogs", "catalogsRemoved", "defaultIslet"}, leftIslet...)
+
+var leftIslet = []string{"usbKindsOff", "bluetoothKindsOff", "allowedDevices", "deniedDevices"}
 
 // loadPerson reads the policy of a person strictly, but for the settings
 // that left it.
@@ -149,6 +152,25 @@ func loadPerson(path string) (policy.Policy, error) {
 		if _, ok := fields[key]; ok {
 			delete(fields, key)
 			dropped = append(dropped, key)
+		}
+	}
+	var islets map[string]map[string]json.RawMessage
+	if raw, ok := fields["islets"]; ok && json.Unmarshal(raw, &islets) == nil {
+		found := len(dropped)
+		for name, islet := range islets {
+			for _, key := range leftIslet {
+				if _, ok := islet[key]; ok {
+					delete(islet, key)
+					dropped = append(dropped, "islets."+name+"."+key)
+				}
+			}
+		}
+		if len(dropped) > found {
+			raw, marshalErr := json.Marshal(islets)
+			if marshalErr != nil {
+				return policy.Policy{}, err
+			}
+			fields["islets"] = raw
 		}
 	}
 	if len(dropped) == 0 {

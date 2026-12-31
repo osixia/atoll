@@ -1,7 +1,7 @@
 import { BadgeCheck, Bluetooth, Cable, Camera, Copy, CopyPlus, ClipboardCopy, FileUp, Check, ChevronRight, History, EthernetPort, Mic, Monitor, Network, Printer, RotateCcw, Settings, Star, Usb, Volume2, Wifi, X, Cpu, ChartColumn, RefreshCw, Trash2, TriangleAlert, UserCog, type LucideIcon } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
-import { api, isletBackups, isletSettings, type BackupList, type BackupPoint, type DeviceRules, type EnvironmentStatus, type Panel, type ScreenMark, type State } from '@/bridge';
-import { DeviceLists, KindChecks, rulesOf } from '@/components/device-rules';
+import { api, isletBackups, isletSettings, type BackupList, type BackupPoint, type EnvironmentStatus, type Panel, type ScreenMark, type State } from '@/bridge';
+import { DeviceRules } from '@/components/device-rules';
 import { Button } from '@/components/ui/button';
 import { SettingsGroup, SettingsLabel, SettingsRow, SettingsSection } from '@/components/settings-group';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
@@ -17,7 +17,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { cn } from '@/lib/utils';
 import { lockedForAll, setBy } from '@/lib/organization';
 import { accent } from '@/lib/colors';
-import { cameraAllowed, CameraPermission, cameraRules } from '@/components/camera-control';
+import { cameraAllowed, CameraPermission, setCamera } from '@/components/camera-control';
 import { BackupsDialog, BackupsPanel } from '@/components/backups-dialog';
 import { useRemoveIslet } from '@/components/remove-islet-dialog';
 import { useCopyIslet } from '@/components/copy-islet-dialog';
@@ -170,9 +170,9 @@ function PeripheralsCard({id, state, busy, run}: {id: string; state: State; busy
   // opens them all again; the camera first when closing, so that a change
   // left half done never leaves more open.
   const setAll = (next: boolean) => void run(async () => {
-    if (!next) await api().SetEnvironmentRules(id, cameraRules(state.environmentRules[id], false));
+    if (!next) await setCamera(id, false);
     await api().SetEnvironmentPeripherals(id, next && !no.usb, next && !no.bluetooth);
-    if (next && !no.camera) await api().SetEnvironmentRules(id, cameraRules(state.environmentRules[id], true));
+    if (next && !no.camera) await setCamera(id, true);
   });
   return <SettingsSection icon={<Cable aria-hidden="true"/>} title="Périphériques"
     action={<div className="flex items-center gap-2">
@@ -197,38 +197,18 @@ function PeripheralsCard({id, state, busy, run}: {id: string; state: State; busy
   </SettingsSection>;
 }
 
-// Which devices the environment accepts, within those of the station: by
-// kind, on the buses it receives, and the devices always or never accepted.
+// Which devices the environment accepts, before the rules of the station: by
+// kind, on the buses it receives, and by device.
 function DeviceSettings({id, state, busy, run, openDeviceRules}: {id: string; state: State; busy: boolean; run: Run; openDeviceRules(): void}) {
   const name = state.environments.find(e => e.id === id)?.name ?? id;
   const allowed = state.environmentPeripherals[id] ?? {usb: true, bluetooth: true};
-  // A part the policy imposes shows as it gives it, greyed, as in the page
-  // Périphériques; osixia-atoll-agent keeps the rest of the rules within it.
-  const p = state.isletPolicies?.[id]?.devices ?? {};
-  const mine = rulesOf(state.environmentRules[id]);
-  const offOf = (bus: string, imposed?: string[]) => imposed ? [...imposed, ...mine.off.filter(k => k === 'usb/camera' && bus === 'usb')] : mine.off.filter(k => k.startsWith(`${bus}/`));
-  const rules: DeviceRules = {off: [...offOf('usb', p.usbKindsOff), ...offOf('bluetooth', p.bluetoothKindsOff)], allow: p.allowed ?? mine.allow, deny: p.denied ?? mine.deny};
-  const closed = rulesOf(state.stationRules).off;
-  const change = (next: DeviceRules) => void run(() => api().SetEnvironmentRules(id, next));
-  const lock = (setting: 'usbKinds' | 'bluetoothKinds' | 'allowedDevices' | 'deniedDevices', what: string) => <IsletFixLock state={state} id={id} setting={setting} what={what} busy={busy} run={run}/>;
   return <div className="grid gap-4">
     <div className="grid gap-1">
       <Label>Périphériques acceptés</Label>
-      <p className="text-sm text-muted-foreground">Ces choix s’appliquent uniquement à {name}, en plus des réglages généraux « Périphériques ». Un périphérique interdit dans les réglages généraux reste interdit ici.</p>
+      <p className="text-sm text-muted-foreground">Ces choix s’appliquent uniquement à {name} et passent avant les réglages généraux « Périphériques ».</p>
       <Button variant="link" size="sm" className="h-auto justify-self-start p-0" onClick={openDeviceRules}>Réglages généraux des périphériques<ChevronRight/></Button>
     </div>
-    {(allowed.usb || allowed.bluetooth) && <div className="grid gap-6 sm:grid-cols-2">
-      {allowed.usb && <div className="grid content-start gap-3">
-        <div className="flex min-h-8 items-center gap-1"><p className="text-sm text-muted-foreground">USB</p>{lock('usbKinds', 'les types de périphériques USB')}</div>
-        <KindChecks bus="usb" kinds={state.hardenedKinds} rules={rules} closed={closed} locked={!!p.usbKindsOff} busy={busy} change={change}/>
-      </div>}
-      {allowed.bluetooth && <div className="grid content-start gap-3">
-        <div className="flex min-h-8 items-center gap-1"><p className="text-sm text-muted-foreground">Bluetooth</p>{lock('bluetoothKinds', 'les types de périphériques Bluetooth')}</div>
-        <KindChecks bus="bluetooth" kinds={state.hardenedKinds.filter(k => k !== 'bluetooth/phone' && k !== 'bluetooth/computer')} rules={rules} closed={closed} locked={!!p.bluetoothKindsOff} busy={busy} change={change}/>
-      </div>}
-    </div>}
-    <DeviceLists rules={rules} devices={state.devices} busy={busy} change={change}
-      locks={{allow: lock('allowedDevices', 'cette liste'), deny: lock('deniedDevices', 'cette liste')}} locked={{allow: !!p.allowed, deny: !!p.denied}}/>
+    <DeviceRules state={state} id={id} usb={allowed.usb} bluetooth={allowed.bluetooth} busy={busy} run={run}/>
   </div>;
 }
 

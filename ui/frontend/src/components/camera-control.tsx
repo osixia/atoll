@@ -1,24 +1,21 @@
 import type { ReactNode } from 'react';
 import { Camera } from 'lucide-react';
 import { setBy } from '@/lib/organization';
-import { api, type DeviceRules, type State } from '@/bridge';
+import { api, type DeviceRule, type State } from '@/bridge';
 import { FullDeviceItem } from '@/components/device-control';
 import { DeviceSections } from '@/components/device-sections';
 import { ForbidLock } from '@/components/admin-rules';
 import { DeviceAccessSwitch } from '@/components/device-access-switch';
-import { rulesOf } from '@/components/device-rules';
+import { sameRule } from '@/lib/device-types';
 import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/settings-group';
 import { MiniView } from '@/components/mini-view';
 import { DeviceNotices } from '@/components/pages/usb';
 import { Switch } from '@/components/ui/switch';
 
 type Run = (action: () => Promise<void>) => Promise<void>;
-const cameraKey = 'usb/camera';
-export const cameraAllowed = (rules?: DeviceRules) => !rulesOf(rules).off.includes(cameraKey);
-export function cameraRules(rules: DeviceRules | undefined, enabled: boolean): DeviceRules {
-  const current = rulesOf(rules);
-  return {...current, off: [...current.off.filter(key => key !== cameraKey), ...(enabled ? [] : [cameraKey])]};
-}
+const camera = {bus: 'usb', kind: 'camera'} as const;
+export const cameraAllowed = (rules?: DeviceRule[]) => sameRule(rules, {...camera, allowed: true})?.allowed ?? true;
+export const setCamera = (id: string, enabled: boolean) => api().SetDeviceRule(id, {...camera, allowed: false}, !enabled);
 
 // This controls permission, independently of generic USB, not current use.
 // forbidden: by the policy to this islet, beside its lock.
@@ -29,7 +26,7 @@ export function CameraPermission({id, state, busy, run, forbidden = false, lock}
           {lock}
           <Switch id={`${id}-camera`} aria-label={`Caméra pour ${name}`} disabled={busy || !available || forbidden}
       checked={available && !forbidden && cameraAllowed(state.environmentRules[id])}
-      onCheckedChange={enabled => void run(() => api().SetEnvironmentRules(id, cameraRules(state.environmentRules[id], enabled)))}/>
+      onCheckedChange={enabled => void run(() => setCamera(id, enabled))}/>
         </SettingsRow>;
 }
 

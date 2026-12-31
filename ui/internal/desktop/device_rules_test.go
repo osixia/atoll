@@ -26,21 +26,20 @@ func (r *rulesAgent) Call(_ context.Context, req *agentv1.Request) (*agentv1.Res
 // The rules are osixia-atoll-agent's: none shown before it answers, every bus
 // open; then its own, and changes go to it.
 func TestDeviceRulesOfTheAgent(t *testing.T) {
-	storage := settings.KindKey(settings.BusUSB, settings.KindStorage)
-	agent := &rulesAgent{rules: &agentv1.DeviceRules{Computer: &agentv1.DeviceRuleSet{Off: []string{storage}}}}
+	agent := &rulesAgent{rules: &agentv1.DeviceRules{Computer: &agentv1.DeviceRuleSet{Rules: []*agentv1.DeviceRule{{Bus: settings.BusUSB, Kind: settings.KindStorage}}}}}
 	a := New("", "", "", false, &environments.Simulated{}, settings.PortalCheck{})
 	a.Preferences, a.Agent, a.Settings = preferences.Load(""), &agentclient.Client{IPC: agent}, newRadios()
-	if off := a.stationRules().Off; len(off) != 0 || !a.environmentPeripherals("debian").USB {
+	if off := a.stationRules(); len(off) != 0 || !a.environmentPeripherals("debian").USB {
 		t.Fatalf("rules before the agent %v", off)
 	}
 	_, _ = a.Agent.ReadPolicy(context.Background())
-	if off := a.stationRules().Off; len(off) != 1 {
+	if off := a.stationRules(); len(off) != 1 {
 		t.Fatalf("rules of the agent %v", off)
 	}
 	if err := a.setEnvironmentPeripherals("debian", preferences.Peripherals{USB: true, Bluetooth: false}); err != nil {
 		t.Fatal(err)
 	}
-	if i := agent.rules.Islets["debian"]; i.GetUsbClosed() || !i.GetBluetoothClosed() || len(agent.rules.GetComputer().GetOff()) != 1 {
+	if i := agent.rules.Islets["debian"]; i.GetUsbClosed() || !i.GetBluetoothClosed() || len(agent.rules.GetComputer().GetRules()) != 1 {
 		t.Fatalf("change not given to the agent: %v", agent.rules)
 	}
 }
@@ -55,8 +54,8 @@ func TestDeviceRulesNeedTheAgent(t *testing.T) {
 
 // The kind a rule keeps goes to osixia-atoll-agent and comes back.
 func TestDeviceRulesKeepTheKind(t *testing.T) {
-	r := settings.Rules{Off: []string{}, Allow: []settings.DeviceRef{{Bus: "usb", Identity: "usb:1234:5678:A1", Name: "Bleue", Kind: settings.KindSecurityKey}},
-		Deny: []settings.DeviceRef{{Bus: "usb", Identity: "usb:1234:5679:", Name: "Ancienne"}}}
+	r := settings.Rules{{Bus: "usb", Identity: "usb:1234:5678:A1", Name: "Bleue", Kind: settings.KindSecurityKey, Allowed: true},
+		{Bus: "usb", Identity: "usb:1234:5679:", Name: "Ancienne"}}
 	if got := rulesOf(ruleSetOf(r)); !reflect.DeepEqual(got, r) {
 		t.Fatalf("got %+v, want %+v", got, r)
 	}

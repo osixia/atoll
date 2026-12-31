@@ -73,7 +73,7 @@ func TestScan(t *testing.T) {
 
 // A key whose second configuration is a modem, which the islet it would go to
 // could choose, is told with both; one whose descriptors cannot be read, as
-// having a function nothing establishes.
+// unreadable.
 func TestScanEveryConfiguration(t *testing.T) {
 	sys := t.TempDir()
 	dir := filepath.Join(sys, "bus", "usb", "devices")
@@ -89,7 +89,7 @@ func TestScanEveryConfiguration(t *testing.T) {
 	if err != nil || len(devices) != 2 {
 		t.Fatalf("%v, %v", devices, err)
 	}
-	for n, want := range []string{kinds.KindNetwork, kinds.KindUnknown} {
+	for n, want := range []string{kinds.KindNetwork, kinds.KindUnreadable} {
 		var functions []kinds.Interface
 		for _, i := range devices[n].Interfaces {
 			functions = append(functions, kinds.Interface{Class: int(i.Class), Subclass: int(i.Subclass), Protocol: int(i.Protocol)})

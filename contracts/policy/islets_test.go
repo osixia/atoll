@@ -57,12 +57,12 @@ func TestIsletKeys(t *testing.T) {
 		NamedIslet("islet-3", "travail", "", "", true) != (Named{Key: "travail"}) || NamedIslet("internet", "", "", "", false) != (Named{Key: "internet"}) {
 		t.Fatal("named")
 	}
-	document := `{"imposed":true,"islets":{"travail":{"image":"osixia/debian","microphone":{"value":false},"bluetooth":{"value":false},"usbKindsOff":{"value":["usb/storage"]},"fileSending":{"value":{"send":true,"receive":false}},"clipboardSending":{"value":{"send":true,"receive":true,"openUrls":true}},"network":{"value":{"local":false,"tunnelsOnly":true}}}}}`
+	document := `{"imposed":true,"islets":{"travail":{"image":"osixia/debian","microphone":{"value":false},"bluetooth":{"value":false},"deviceRules":{"value":[{"bus":"usb","kind":"storage","allowed":false}]},"fileSending":{"value":{"send":true,"receive":false}},"clipboardSending":{"value":{"send":true,"receive":true,"openUrls":true}},"network":{"value":{"local":false,"tunnelsOnly":true}}}}}`
 	p, err := Parse([]byte(document))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if i := p.IsletOf(work); !i.Microphone.Imposed || bool(i.Microphone.Value) || i.USB != nil || i.DevicesNow() == nil || !i.DevicesNow().Value.USB || i.DevicesNow().Value.Bluetooth || i.FileSending.Value.Receive || !i.Network.Value.TunnelsOnly {
+	if i := p.IsletOf(work); !i.Microphone.Imposed || bool(i.Microphone.Value) || i.USB != nil || i.DevicesNow() == nil || !i.DevicesNow().USB || i.DevicesNow().Bluetooth || len(i.DevicesNow().Rules) != 1 || i.FileSending.Value.Receive || !i.Network.Value.TunnelsOnly {
 		t.Fatalf("read %+v", i)
 	}
 	if p.IsletOf(Named{}).Microphone != nil || p.IsletOf(Named{Key: "travail", Image: "osixia/ubuntu"}).Microphone != nil || p.IsletOf(Named{Key: "travail"}).Microphone != nil {

@@ -10,7 +10,7 @@ import { EnvironmentOrigin, EnvironmentPage, EnvironmentUses, IsletGraphics3D, L
 const id = 'islet-00000001';
 const base = {
   environments: [{id, name: 'Travail', state: 'running', color: '', imported: true} as EnvironmentStatus],
-  admin: {available: true, protected: true, open: false}, isletPolicies: {[id]: {nameable: false, forbidden: [], imposed: [], devices: {}}},
+  admin: {available: true, protected: true, open: false}, isletPolicies: {[id]: {nameable: false, forbidden: [], imposed: [], devices: []}},
   environmentBackups: {}, environmentSecureBoot: {[id]: true}, guestServices: {}, answeringIslets: [id], silentIslets: [],
 } as unknown as State;
 const page = (extra: object) => <TooltipProvider><EnvironmentPage id={id} state={{...base, ...extra} as State} busy={false} run={action => action()} navigate={() => {}}/></TooltipProvider>;
@@ -66,7 +66,7 @@ test('the administrator allows or forbids to reset and to remove one islet, each
   const calls: unknown[] = [];
   window.go = {desktop: {API: {Backups: async () => null, SetIsletRule: async (...rule: unknown[]) => { calls.push(rule); }} as unknown as ReturnType<typeof api>}};
   const nameable = (forbidden: string[]) => ({environments: [{id, name: 'Travail', state: 'off', color: '', imported: true, backupable: true}],
-    admin: {available: true, protected: true, open: true, until: Date.now() + 600_000}, isletPolicies: {[id]: {nameable: true, forbidden, imposed: [], devices: {}}}});
+    admin: {available: true, protected: true, open: true, until: Date.now() + 600_000}, isletPolicies: {[id]: {nameable: true, forbidden, imposed: [], devices: []}}});
   const toggle = (rule: string) => document.getElementById(`${id}-${rule}`) as HTMLButtonElement | null;
   const view = render(page({}));
   try {
@@ -79,7 +79,7 @@ test('the administrator allows or forbids to reset and to remove one islet, each
     assert.deepEqual(calls, [[id, 'resets', false], [id, 'removals', true]]);
     assert.doesNotMatch(text(), /Le fichier de Travail/);
     // Its file forbids it: off, until the administrator allows it here.
-    const byFile = {...nameable([]), isletPolicies: {[id]: {nameable: true, forbidden: [], byFile: ['removals'], imposed: [], devices: {}}}};
+    const byFile = {...nameable([]), isletPolicies: {[id]: {nameable: true, forbidden: [], byFile: ['removals'], imposed: [], devices: []}}};
     view.rerender(page(byFile));
     assert.equal(toggle('removals')?.getAttribute('aria-checked'), 'false');
     assert.equal(toggle('resets')?.getAttribute('aria-checked'), 'true');
@@ -177,7 +177,7 @@ test('what an islet may use counts the policy and what the computer cuts', () =>
   const view = render(uses({}));
   try {
     assert.doesNotMatch(refused(), /Réseau|Micro|USB/);
-    view.rerender(uses({isletPolicies: {[id]: {nameable: true, forbidden: ['network'], imposed: [], devices: {}}}, deviceAccess: {usbEnabled: false, cameraEnabled: true, microphoneEnabled: false, speakersEnabled: true}}));
+    view.rerender(uses({isletPolicies: {[id]: {nameable: true, forbidden: ['network'], imposed: [], devices: []}}, deviceAccess: {usbEnabled: false, cameraEnabled: true, microphoneEnabled: false, speakersEnabled: true}}));
     assert.match(refused(), /Réseau.*USB.*Micro/);
     assert.doesNotMatch(refused(), /Haut-parleurs/);
   } finally { view.unmount(); }

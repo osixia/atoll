@@ -34,47 +34,92 @@ func TestBluetoothKind(t *testing.T) {
 	}
 }
 
-// Phones in Bluetooth serve the computer but follow the rules; a keyboard
-// never does; an unknown device is refused whatever they say.
+const (
+	braille = "usb:1234:9abc:"
+	stick   = "usb:0781:5581:"
+)
+
+func block(kind string) Rule        { return Rule{Bus: BusUSB, Kind: kind} }
+func allow(identity string) Rule    { return Rule{Bus: BusUSB, Identity: identity, Allowed: true} }
+func blockOne(identity string) Rule { return Rule{Bus: BusUSB, Identity: identity} }
+
+// The islet comes before every islet, then the device before its model and
+// its kind; the person only blocks more than the policy.
 func TestRefusal(t *testing.T) {
-	off := Rules{Off: []string{KindKey(BusBluetooth, KindPhone)}}
-	if off.Refusal(KindPhone, BusBluetooth, "bluetooth:AA", false) == "" {
-		t.Fatal("phone turned off let through")
+	for name, c := range map[string]struct {
+		policy, person Places
+		kind, identity string
+		want           string
+	}{
+		"no rule":                         {kind: KindStorage, identity: stick + "A1"},
+		"kind blocked":                    {policy: Places{All: Rules{block(KindStorage)}}, kind: KindStorage, identity: stick + "A1", want: KindOff},
+		"model let in a kind blocked":     {policy: Places{All: Rules{block(KindStorage), allow(stick)}}, kind: KindStorage, identity: stick + "A1"},
+		"device lost of a model let in":   {policy: Places{All: Rules{allow(stick), blockOne(stick + "A1")}}, kind: KindStorage, identity: stick + "A1", want: NotOffered},
+		"device let in one islet":         {policy: Places{All: Rules{block(KindStorage)}, Islet: Rules{allow(stick + "A1")}}, kind: KindStorage, identity: stick + "A1"},
+		"kind of the islet first":         {policy: Places{All: Rules{allow(stick + "A1")}, Islet: Rules{block(KindStorage)}}, kind: KindStorage, identity: stick + "A1", want: KindOff},
+		"person cannot let in":            {policy: Places{All: Rules{block(KindStorage)}}, person: Places{Islet: Rules{allow(stick + "A1")}}, kind: KindStorage, identity: stick + "A1", want: KindOff},
+		"person blocks more":              {policy: Places{All: Rules{allow(stick)}}, person: Places{All: Rules{blockOne(stick)}}, kind: KindStorage, identity: stick + "A1", want: NotOffered},
+		"unknown":                         {kind: KindUnknown, identity: braille, want: NotRecognized},
+		"unknown let in by the policy":    {policy: Places{All: Rules{allow(braille)}}, kind: KindUnknown, identity: braille + "7"},
+		"unknown let in, islet blocks it": {policy: Places{All: Rules{allow(braille)}, Islet: Rules{blockOne(braille)}}, kind: KindUnknown, identity: braille, want: NotRecognized},
+		"unknown let in, person blocks":   {policy: Places{All: Rules{allow(braille)}}, person: Places{All: Rules{blockOne(braille)}}, kind: KindUnknown, identity: braille, want: NotOffered},
+		"unknown let in by the person":    {person: Places{All: Rules{allow(braille)}}, kind: KindUnknown, identity: braille, want: NotRecognized},
+	} {
+		if got := ToIslet(c.policy, c.person, c.kind, BusUSB, c.identity, false); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
 	}
-	if (Rules{}).Refusal(KindPhone, BusBluetooth, "bluetooth:AA", false) != "" {
-		t.Fatal("phone refused without rules")
+	// Whatever the policy lets in.
+	every := Places{All: Rules{allow(braille)}}
+	for _, kind := range []string{KindNetwork, KindKeyboard, KindMouse, KindAudio, KindUPS, KindAdapter, KindDock, KindUnreadable} {
+		if ToIslet(every, Places{}, kind, BusUSB, braille, false) == "" {
+			t.Errorf("%s let in an islet", kind)
+		}
 	}
-	deny := Rules{Deny: []Ref{{Bus: BusBluetooth, Identity: "bluetooth:AA"}}}
-	if deny.Refusal(KindKeyboard, BusBluetooth, "bluetooth:AA", false) != "" {
-		t.Fatal("the rules refuse a keyboard of the computer")
-	}
-	if (Rules{}).Refusal(KindUnknown, BusBluetooth, "bluetooth:AA", false) == "" {
-		t.Fatal("unknown device let through")
+	// Bluetooth: phones follow the rules, a keyboard never, an unknown
+	// device stays refused.
+	const address = "bluetooth:AA:BB:CC:DD:EE:01"
+	off := Places{All: Rules{{Bus: BusBluetooth, Kind: KindPhone}, {Bus: BusBluetooth, Identity: address, Allowed: true}}}
+	if Refusal(off, Places{}, KindPhone, BusBluetooth, "bluetooth:AA:BB:CC:DD:EE:02", false) != KindOff || Refusal(off, Places{}, KindPhone, BusBluetooth, address, false) != "" ||
+		Refusal(Places{}, Places{All: Rules{{Bus: BusBluetooth, Identity: address}}}, KindKeyboard, BusBluetooth, address, false) != "" ||
+		Refusal(off, Places{}, KindUnknown, BusBluetooth, address, false) == "" {
+		t.Error("Bluetooth")
 	}
 }
 
-func TestHardenAndWithin(t *testing.T) {
-	floor := Rules{Off: []string{KindKey(BusUSB, KindStorage)}, Deny: []Ref{{Bus: BusBluetooth, Identity: "bluetooth:AA"}},
-		Allow: []Ref{{Bus: BusUSB, Identity: "usb:0781:"}}}
-	mine := Rules{Off: []string{KindKey(BusUSB, KindPrinter)}, Allow: []Ref{{Bus: BusUSB, Identity: "usb:0781:5581:A1"}, {Bus: BusUSB, Identity: "usb:046d:"}}}
-	h := floor.Harden(mine)
-	if len(h.Off) != 2 || len(h.Deny) != 1 || len(h.Allow) != 1 || h.Allow[0].Identity != "usb:0781:5581:A1" {
-		t.Fatalf("hardened: %+v", h)
+func TestRulesValidate(t *testing.T) {
+	good := Rules{block(KindStorage), allow(braille), blockOne(stick + "A1"), {Bus: BusBluetooth, Kind: KindPhone, Allowed: true}}
+	if err := good.Validate(); err != nil {
+		t.Fatal(err)
 	}
-	if !h.Within(floor) || mine.Within(floor) {
-		t.Fatal("within the floor")
-	}
-	// No device in common: the floor's, never every device.
-	other := floor.Harden(Rules{Allow: []Ref{{Bus: BusUSB, Identity: "usb:046d:"}}})
-	if len(other.Allow) != 1 || other.Allow[0].Identity != "usb:0781:" {
-		t.Fatalf("no device in common: %+v", other.Allow)
-	}
-	for _, r := range []Rules{h, other} {
-		if r.Reason(KindOther, BusUSB, "usb:9999:0001:") == "" || r.Reason(KindStorage, BusUSB, "usb:0781:5581:A1") == "" {
-			t.Fatalf("looser than the floor: %+v", r)
+	for name, bad := range map[string]Rules{
+		"unknown kind as a whole": {{Bus: BusUSB, Kind: KindUnknown, Allowed: true}},
+		"network":                 {{Bus: BusUSB, Kind: KindNetwork, Allowed: true}},
+		"nothing named":           {{Bus: BusUSB, Allowed: true}},
+		"identity":                {allow("usb:1234")},
+		"other bus":               {{Bus: BusBluetooth, Identity: braille}},
+		"twice the same":          {allow(braille), blockOne(braille)},
+		"shown kind":              {{Bus: BusUSB, Identity: braille, Kind: "fantaisie"}},
+	} {
+		if bad.Validate() == nil {
+			t.Errorf("%s accepted", name)
 		}
 	}
-	if !(Rules{}).Within(Rules{}) || (Rules{}).Within(floor) {
-		t.Fatal("within without rules")
+	if r := good.With(allow(stick + "A1")); len(r) != len(good) || r.Validate() != nil || len(r.Without(block(KindStorage))) != len(good)-1 {
+		t.Errorf("with, without: %v", r)
+	}
+}
+
+// A device whose only function is its maker's is unknown, and may be a UPS;
+// one whose descriptors cannot be read is unreadable, never let in.
+func TestUnreadable(t *testing.T) {
+	vendor := Interface{Class: 0xff}
+	if kind, _ := USBKind(0, []Interface{vendor, unestablished}); kind != KindUnknown || WithUPS(kind, true) != KindUPS {
+		t.Fatalf("maker's function: %q", kind)
+	}
+	for _, i := range []Interface{vendor, {Class: classStorage}} {
+		if kind, _ := USBKind(0, []Interface{i, unreadable}); kind != KindUnreadable {
+			t.Fatalf("%v unread: %q", i, kind)
+		}
 	}
 }

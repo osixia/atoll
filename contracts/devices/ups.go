@@ -58,10 +58,10 @@ func IsUPS(rd []byte) bool {
 
 // WithUPS is kind, the one the functions of a USB device tell (USBKind,
 // VMUSBKind), once ups tells it is a UPS (IsUPS): one that could go to an
-// islet becomes a UPS, whatever else it declares; one refused, or that
-// serves the computer already, keeps its kind.
+// islet, by the policy alone included, becomes a UPS, whatever else it
+// declares; one refused, or that serves the computer already, keeps its kind.
 func WithUPS(kind string, ups bool) string {
-	if toIslets, _ := Admitted(kind, false); ups && toIslets {
+	if toIslets, _ := Admitted(kind, false); ups && (toIslets || kind == KindUnknown) {
 		return KindUPS
 	}
 	return kind

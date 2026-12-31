@@ -6,14 +6,14 @@ import type { State } from '@/bridge';
 // three documents naming theirs apart.
 export type SettingKey =
   // The policy of the person.
-  | 'allowedDevices' | 'archipelagos' | 'askDevices' | 'automaticBackups' | 'automaticBackupsKept' | 'backupHours' | 'batteryPercentage' | 'bluetooth' | 'bluetoothKindsOff'
-  | 'cable' | 'cableAccount' | 'camera' | 'captivePortal' | 'catalogs' | 'catalogTokens' | 'certificateNotice' | 'clipboardSending' | 'codeMin' | 'deniedDevices'
+  | 'archipelagos' | 'askDevices' | 'automaticBackups' | 'automaticBackupsKept' | 'backupHours' | 'batteryPercentage' | 'bluetooth'
+  | 'cable' | 'cableAccount' | 'camera' | 'captivePortal' | 'catalogs' | 'catalogTokens' | 'certificateNotice' | 'clipboardSending' | 'codeMin' | 'deviceRules'
   | 'fileSending' | 'highContrast' | 'homeCards' | 'homeEnvironmentOrder' | 'homeGroupOrder' | 'idleLock' | 'idleLockPublic' | 'isletChanges' | 'isletCopies' | 'isletRemovals' | 'isletResets'
   | 'isletGraphics3d' | 'isletSecureBoot' | 'isletFilesDisabled' | 'islets' | 'keyboardLayout' | 'keyboardRepeat' | 'lend' | 'lidLock' | 'lidLockPublic' | 'lockOff' | 'lockOffPublic' | 'microphone'
   | 'naturalScroll' | 'networkKinds' | 'pinMin' | 'pointerAcceleration' | 'pointerLeftHanded' | 'pointerSpeed' | 'portalMinutes' | 'portalPages' | 'optimizeOnBattery' | 'powerProfile' | 'publicPlace'
   | 'prepareUpdateKey' | 'reducedUsbAudio' | 'screenOff' | 'screenReader' | 'screenReaderSpeed' | 'securityKey' | 'speakers' | 'startupSound' | 'stayAwake' | 'stayAwakePublic' | 'usb'
   | 'touchpadTapToClick' | 'touchpadDisableWhileTyping' | 'touchpadDisableWithMouse'
-  | 'usbKindsOff' | 'voiceEnhancement' | 'vpn' | 'vpns' | 'lightsHidden' | 'wavesHidden' | 'wavesStill' | 'welcome' | 'wifi' | 'wifiNetworks'
+  | 'voiceEnhancement' | 'vpn' | 'vpns' | 'lightsHidden' | 'wavesHidden' | 'wavesStill' | 'welcome' | 'wifi' | 'wifiNetworks'
   // The configuration of the computer.
   | 'adminCodeRequired' | 'adminMinutes' | 'batteryShutdown' | 'batteryWarning' | 'blockedModules' | 'bluetoothBeforeOpening' | 'computerVpn' | 'export' | 'fixedAddresses' | 'hardwareOff' | 'import' | 'inventoryNumber' | 'journalRetention' | 'timeServers' | 'localAddresses' | 'localAdministration'
   | 'isolation' | 'memoryReserve' | 'publicName' | 'secureJournal' | 'startHighContrast' | 'startScreenOff' | 'startScreenReader'

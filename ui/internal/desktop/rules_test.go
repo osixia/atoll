@@ -149,33 +149,38 @@ func TestFixedSettings(t *testing.T) {
 	}
 }
 
-// Each part of the rules of the devices, locked, is imposed as it is now;
-// open again, it leaves the policy. The person's rules stay within it.
-func TestDevicePolicy(t *testing.T) {
-	key := settings.DeviceRef{Bus: settings.BusUSB, Identity: "usb:1050:0407:", Name: "YubiKey"}
-	agent := &policyAgent{policy: []byte(`{}`), rules: &agentv1.DeviceRules{Computer: ruleSetOf(settings.Rules{Off: []string{"usb/storage", "bluetooth/phone"}, Allow: []settings.DeviceRef{key}})}}
+// A rule of the administrator goes to the policy, for every islet, one of the
+// person to osixia-atoll-agent; taken away, the last leaves the policy without
+// rules.
+func TestDeviceRuleOfEachSide(t *testing.T) {
+	display := settings.Rule{Bus: settings.BusUSB, Identity: "usb:1234:9abc:", Name: "Appareil", Allowed: true}
+	agent := &policyAgent{policy: []byte(`{}`), rules: &agentv1.DeviceRules{}}
 	a := New("", "", "", false, &environments.Simulated{}, settings.PortalCheck{})
 	a.Preferences, a.Agent, a.Settings = preferences.Load(""), &agentclient.Client{IPC: agent}, newRadios()
 	api := &API{app: a}
 	_, _ = a.Agent.ReadPolicy(context.Background())
-	for _, part := range []string{"usbKinds", "allowed", "denied"} {
-		if err := api.FixDeviceRules(part, true); err != nil {
-			t.Fatal(part, err)
-		}
+	enters := func() bool {
+		return a.hardening().Environment("debian", settings.Device{Bus: settings.BusUSB, Kind: settings.KindUnknown, Identity: display.Identity})
 	}
-	d := a.devicePolicy()
-	if d.USBKindsOff == nil || len(*d.USBKindsOff) != 1 || (*d.USBKindsOff)[0] != "usb/storage" || d.BluetoothKindsOff != nil ||
-		d.Allowed == nil || len(*d.Allowed) != 1 || d.Denied == nil || len(*d.Denied) != 0 {
-		t.Fatalf("imposed: %+v", d)
+	if enters() {
+		t.Fatal("let in without rule")
 	}
-	if r := a.withinPolicy(settings.Rules{}); !slices.Contains(r.Off, "usb/storage") || len(r.Allow) != 1 {
-		t.Fatalf("within: %+v", r)
+	if err := api.SetPolicyDeviceRule("", display, true); err != nil || len(a.policy().DevicesNow()) != 1 || !enters() {
+		t.Fatalf("let in every islet: %v, %+v", err, a.policy().DevicesNow())
 	}
-	if err := api.FixDeviceRules("usbKinds", false); err != nil || a.devicePolicy().USBKindsOff != nil {
-		t.Fatal("given back", err)
+	blocked := display
+	blocked.Allowed = false
+	if err := api.SetPolicyDeviceRule("", blocked, true); err != nil || len(a.policy().DevicesNow()) != 1 || enters() {
+		t.Fatalf("changed: %v, %+v", err, a.policy().DevicesNow())
 	}
-	if api.FixDeviceRules("autre", true) != errUnknownPart {
-		t.Fatal("unknown part")
+	if err := api.SetPolicyDeviceRule("", display, false); err != nil || a.policy().DeviceRules != nil {
+		t.Fatalf("taken away: %v", err)
+	}
+	if api.SetPolicyDeviceRule("", settings.Rule{Bus: settings.BusUSB, Kind: settings.KindUnknown, Allowed: true}, true) == nil {
+		t.Fatal("every unknown device let in")
+	}
+	if api.SetPolicyDeviceRule("absent", display, true) == nil {
+		t.Fatal("unknown islet")
 	}
 }
 

@@ -45,14 +45,15 @@ func TestIsletLocks(t *testing.T) {
 	if err := api.FixIsletSetting("debian", "color", true); err != nil {
 		t.Fatal(err)
 	}
-	// A part of its rules of devices, imposed as it is: empty, still a list.
-	if err := api.FixIsletSetting("debian", "deniedDevices", true); err != nil {
+	// A rule of its devices, beside the others.
+	storage := settings.Rule{Bus: settings.BusUSB, Kind: settings.KindStorage}
+	if err := api.SetPolicyDeviceRule("debian", storage, true); err != nil {
 		t.Fatal(err)
 	}
-	if got := a.isletPolicies()["debian"]; !slices.Equal(got.Imposed, []string{"deniedDevices", "color"}) || got.Devices.Denied == nil {
+	if got := a.isletPolicies()["debian"]; !slices.Equal(got.Imposed, []string{"color"}) || len(got.Devices) != 1 {
 		t.Fatalf("imposed: %+v %s", got, agent.policy)
 	}
-	if err := api.FixIsletSetting("debian", "deniedDevices", false); err != nil {
+	if err := api.SetPolicyDeviceRule("debian", storage, false); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(a.isletPolicies()["debian"].Imposed, []string{"color"}) {

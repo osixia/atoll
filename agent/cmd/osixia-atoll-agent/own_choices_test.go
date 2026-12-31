@@ -269,7 +269,7 @@ func TestOwnLendChoiceCleared(t *testing.T) {
 	}
 	former, formerLends := read(usbvm.LendModeFile), read(usbvm.LendsFile)
 
-	keys := []string{"allowedDevices", "bluetoothKindsOff", "deniedDevices", "lend", "usbKindsOff"}
+	keys := []string{"deviceRules", "lend"}
 	store := &ownStore{own: map[string][]string{"p1": keys}}
 	journal := logged(t)
 	clearOwnChoices(store, sealer, "p1", where, os.Getuid(), d, false)

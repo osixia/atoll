@@ -97,9 +97,11 @@ func TestScanUSB(t *testing.T) {
 func TestLocalPermissionsDoNotRemoveDeviceSafetyBlocks(t *testing.T) {
 	h := New()
 	if err := h.Harden(settings.Hardening{
-		Station:     func(settings.Device) string { return "" },
-		Bus:         func(string, string) bool { return true },
-		Environment: func(string, settings.Device) bool { return true },
+		Station: func(settings.Device) string { return "" },
+		Bus:     func(string, string) bool { return true },
+		Environment: func(_ string, d settings.Device) bool {
+			return devices.ToIslet(devices.Places{}, devices.Places{}, d.Kind, d.Bus, d.Identity, false) == ""
+		},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -456,13 +458,53 @@ func TestFilterBuses(t *testing.T) {
 	}
 }
 
+// A rule of an islet comes before those of every islet; the policy alone lets
+// in a device not recognized, in the islets it names.
+func TestRulesOfAnIsletFirst(t *testing.T) {
+	const display, stick = "usb:1234:9abc:", "usb:0781:5581:A1"
+	h := New()
+	places := func(environment string) (given, mine devices.Places) {
+		given.All = settings.Rules{{Bus: settings.BusUSB, Kind: settings.KindStorage}}
+		if environment == "debian" {
+			given.Islet = settings.Rules{{Bus: settings.BusUSB, Identity: display, Allowed: true}, {Bus: settings.BusUSB, Identity: stick, Allowed: true}}
+		}
+		return given, mine
+	}
+	if err := h.Harden(settings.Hardening{
+		Station: func(d settings.Device) string {
+			given, mine := places("")
+			return devices.Refusal(given, mine, d.Kind, d.Bus, d.Identity, false)
+		},
+		Environment: func(environment string, d settings.Device) bool {
+			given, mine := places(environment)
+			return devices.ToIslet(given, mine, d.Kind, d.Bus, d.Identity, false) == ""
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h.usb = []item{
+		{ID: "display", Bus: settings.BusUSB, Kind: settings.KindUnknown, Identity: display, Paired: true, Connected: true},
+		{ID: "stick", Bus: settings.BusUSB, Kind: settings.KindStorage, Identity: stick, Paired: true, Connected: true},
+		{ID: "other", Bus: settings.BusUSB, Kind: settings.KindStorage, Identity: "usb:0781:5581:B2", Paired: true, Connected: true},
+		{ID: "unread", Bus: settings.BusUSB, Kind: devices.KindUnreadable, Identity: display, Paired: true, Connected: true},
+	}
+	for _, d := range h.Snapshot().Devices {
+		let := d.ID == "display" || d.ID == "stick"
+		if let != (len(d.Allowed) == 1 && d.Allowed[0] == "debian" && d.Refusal == "") || !let && (len(d.Allowed) != 0 || d.Refusal == "") {
+			t.Errorf("%s: %v, %q", d.ID, d.Allowed, d.Refusal)
+		}
+	}
+}
+
 // Phones in Bluetooth, admitted by default, are refused once the rules of
 // the computer turn them off.
 func TestPhonesTurnedOff(t *testing.T) {
 	h := New()
-	off := settings.Rules{Off: []string{settings.KindKey(settings.BusBluetooth, settings.KindPhone)}}
+	off := devices.Places{All: settings.Rules{{Bus: settings.BusBluetooth, Kind: settings.KindPhone}}}
 	if err := h.Harden(settings.Hardening{
-		Station:     func(d settings.Device) string { return off.Reason(d.Kind, d.Bus, d.Identity) },
+		Station: func(d settings.Device) string {
+			return devices.Refusal(devices.Places{}, off, d.Kind, d.Bus, d.Identity, false)
+		},
 		Bus:         func(string, string) bool { return true },
 		Environment: func(string, settings.Device) bool { return true },
 	}); err != nil {

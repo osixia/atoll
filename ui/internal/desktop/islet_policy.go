@@ -7,10 +7,8 @@ import (
 	"log"
 	"reflect"
 	"slices"
-	"strings"
 
 	"github.com/osixia/atoll/contracts/agentipc"
-	devicekinds "github.com/osixia/atoll/contracts/devices"
 	"github.com/osixia/atoll/contracts/isletfile"
 	"github.com/osixia/atoll/contracts/policy"
 	"github.com/osixia/atoll/ui/internal/environments"
@@ -41,9 +39,8 @@ type IsletPolicy struct {
 	// nothing lifts (ARCHITECTURE.md 11.2): allowed again, the policy says it.
 	ByFile  []string `json:"byFile,omitempty"`
 	Imposed []string `json:"imposed"`
-	// Devices are the parts of its rules of devices the policy imposes, as
-	// it gives them, absent those it does not.
-	Devices IsletDevicePolicy `json:"devices"`
+	// Devices are the rules of the policy for its devices.
+	Devices settings.Rules `json:"devices"`
 	// Renewal is what the policy says of its new versions once worked in
 	// (ARCHITECTURE.md 12.9, « Îlot utilisé »).
 	Renewal IsletRenewal `json:"renewal"`
@@ -66,17 +63,6 @@ type IsletRenewal struct {
 	Backup  string `json:"backup"`
 	Days    int    `json:"days"`
 }
-
-// IsletDevicePolicy is, as for the whole computer (DevicePolicy), each part
-// of the rules of the devices of an islet the policy imposes.
-type IsletDevicePolicy struct {
-	USBKindsOff       []string             `json:"usbKindsOff,omitempty"`
-	BluetoothKindsOff []string             `json:"bluetoothKindsOff,omitempty"`
-	Allowed           []settings.DeviceRef `json:"allowed,omitempty"`
-	Denied            []settings.DeviceRef `json:"denied,omitempty"`
-}
-
-var cameraKind = devicekinds.KindKey(devicekinds.BusUSB, devicekinds.KindCamera)
 
 var errNotNameable = errors.New("ne peut pas encore recevoir de règles : cet ordinateur ne lui a pas encore donné de nom, réessayez dans un instant")
 
@@ -155,23 +141,12 @@ func (a *App) isletLimits(id string) isletfile.Limits {
 	return isletfile.Limits{}
 }
 
-// isletDevicePolicy gives the parts of the rules of devices i imposes; an
-// imposed list empty stays a list, never absent.
-func isletDevicePolicy(i policy.Islet) IsletDevicePolicy {
-	var d IsletDevicePolicy
-	if s := i.USBKindsOff; policy.Imposed(s, false) {
-		d.USBKindsOff = append([]string{}, s.Value...)
+// isletDeviceRules gives the rules of the devices i imposes.
+func isletDeviceRules(i policy.Islet) settings.Rules {
+	if d := i.DevicesNow(); d != nil {
+		return shownRules(d.Rules)
 	}
-	if s := i.BluetoothKindsOff; policy.Imposed(s, false) {
-		d.BluetoothKindsOff = append([]string{}, s.Value...)
-	}
-	if s := i.AllowedDevices; policy.Imposed(s, false) {
-		d.Allowed = append([]settings.DeviceRef{}, s.Value...)
-	}
-	if s := i.DeniedDevices; policy.Imposed(s, false) {
-		d.Denied = append([]settings.DeviceRef{}, s.Value...)
-	}
-	return d
+	return settings.Rules{}
 }
 
 // isletImposed tells which settings of the islet i are imposed.
@@ -182,8 +157,6 @@ func isletImposed(i policy.Islet) []string {
 		imposed bool
 	}{
 		{"memory", policy.Imposed(i.MemoryMiB, false)}, {"cpus", policy.Imposed(i.CPUs, false)},
-		{"usbKinds", policy.Imposed(i.USBKindsOff, false)}, {"bluetoothKinds", policy.Imposed(i.BluetoothKindsOff, false)},
-		{"allowedDevices", policy.Imposed(i.AllowedDevices, false)}, {"deniedDevices", policy.Imposed(i.DeniedDevices, false)},
 		{"backups", policy.Imposed(i.AutomaticBackups, false)}, {"backupsKept", policy.Imposed(i.AutomaticBackupsKept, false)}, {"color", policy.Imposed(i.Color, false)}, {"icon", policy.Imposed(i.Icon, false)}, {"background", policy.Imposed(i.Background, false)},
 		{"virtualization", policy.Imposed(i.Virtualization, false)},
 		{"secureBoot", policy.Imposed(i.SecureBoot, false)},
@@ -214,7 +187,7 @@ func (a *App) isletPolicies() map[string]IsletPolicy {
 			next, _ := p.Graphics3DOf(n, on, chosen)
 			graphics = &next
 		}
-		out[e.ID] = IsletPolicy{Graphics3D: graphics, Emulated: arch == "arm64", Windows: system == "windows", Nameable: n.Key != "", NameImposed: i.Name != nil && i.Name.Imposed, Forbidden: isletForbidden(i), ByFile: byFile(p, n, a.isletLimits(e.ID)), Imposed: imposed, Devices: isletDevicePolicy(i), Renewal: isletRenewal(i), Close: a.isletClose(e.ID, i)}
+		out[e.ID] = IsletPolicy{Graphics3D: graphics, Emulated: arch == "arm64", Windows: system == "windows", Nameable: n.Key != "", NameImposed: i.Name != nil && i.Name.Imposed, Forbidden: isletForbidden(i), ByFile: byFile(p, n, a.isletLimits(e.ID)), Imposed: imposed, Devices: isletDeviceRules(i), Renewal: isletRenewal(i), Close: a.isletClose(e.ID, i)}
 	}
 	return out
 }
@@ -582,27 +555,6 @@ func (p *API) FixIsletSetting(id, setting string, imposed bool) error {
 				i.AutomaticBackups = fixed(b.Enabled, imposed)
 			} else {
 				i.AutomaticBackupsKept = fixed(b.Keep, imposed)
-			}
-			return nil
-		}
-	case "usbKinds", "bluetoothKinds", "allowedDevices", "deniedDevices":
-		// The rules of the islet as they apply now; the camera has its own
-		// lock.
-		now := a.environmentRules(id)
-		kinds := func(bus string) []string {
-			return slices.DeleteFunc(slices.Clone(now.Off), func(k string) bool { return !strings.HasPrefix(k, bus+"/") || k == cameraKind })
-		}
-		refs := func(list []settings.DeviceRef) []settings.DeviceRef { return append([]settings.DeviceRef{}, list...) }
-		set = func(i *policy.Islet) error {
-			switch setting {
-			case "usbKinds":
-				i.USBKindsOff = fixed(append([]string{}, kinds(settings.BusUSB)...), imposed)
-			case "bluetoothKinds":
-				i.BluetoothKindsOff = fixed(append([]string{}, kinds(settings.BusBluetooth)...), imposed)
-			case "allowedDevices":
-				i.AllowedDevices = fixed(refs(now.Allow), imposed)
-			default:
-				i.DeniedDevices = fixed(refs(now.Deny), imposed)
 			}
 			return nil
 		}

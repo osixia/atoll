@@ -375,20 +375,20 @@ func Destination(allowed, running []string, last string) string {
 	return ""
 }
 
-// DeviceRef, Rules and the kinds the rules turn off are shared with
+// Rule, Rules and the kinds a rule can name are shared with
 // osixia-atoll-agent (contracts/devices).
 type (
-	DeviceRef = devices.Ref
-	Rules     = devices.Rules
+	Rule  = devices.Rule
+	Rules = devices.Rules
 )
 
-// KindKey names a kind of a bus in Rules.Off, such as "usb/storage".
+// KindKey names a kind of a bus, such as "usb/storage".
 func KindKey(bus, kind string) string { return devices.KindKey(bus, kind) }
 
 var HardenedKinds = devices.HardenedKinds
 
 // NotOffered is the refusal of a device the person turned off in the
-// devices page, by the black list: never offered to the islets.
+// devices page, itself or its model.
 const NotOffered = devices.NotOffered
 
 // Hardening is what the user hardens of the device policy, never more than
@@ -398,14 +398,15 @@ const NotOffered = devices.NotOffered
 type Hardening struct {
 	// Disabled is the global restriction from the trusted osixia-atoll-agent.
 	Disabled func(d Device) string
-	// Station tells why the rules of the station refuse a device, empty
-	// when they do not.
+	// Station tells why the rules of every islet refuse a device, empty when
+	// they do not; those of an islet come before them.
 	Station func(d Device) string
 	// Bus tells whether an environment may receive devices of a bus; an
 	// unknown one may not.
 	Bus func(environment, bus string) bool
-	// Environment tells whether the rules of an environment let a device in;
-	// an unknown one lets none.
+	// Environment tells whether the rules, those of an environment then of
+	// every one, let a device in; an unknown one lets none. It alone lets in
+	// a device of an unknown kind.
 	Environment func(environment string, d Device) bool
 	// Ask tells that no device goes by itself to an environment: neither
 	// when it appears nor when the one it last served starts; it waits on
@@ -426,14 +427,7 @@ func (h Hardening) Refusal(d Device) string {
 	if h.Station == nil {
 		return ""
 	}
-	reason := h.Station(d)
-	// Camera permission is set only per environment, except a camera turned
-	// off in the devices page. Ignore any obsolete camera restriction
-	// stored in the station's generic USB rules.
-	if d.Kind == KindCamera && reason != NotOffered {
-		return ""
-	}
-	return reason
+	return h.Station(d)
 }
 
 // DeviceAccess is the optional global guest-access control of osixia-atoll-agent,
@@ -517,7 +511,7 @@ type Device struct {
 	// not from the policy.
 	Hardened bool `json:"hardened"`
 	// NotOffered tells that the person turned it off in the devices page:
-	// never offered to the islets (Rules.Deny of the station).
+	// never offered to the islets (a rule for every islet).
 	NotOffered bool   `json:"notOffered"`
 	Attached   string `json:"attached"`
 	Last       string `json:"last"`

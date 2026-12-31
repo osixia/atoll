@@ -454,16 +454,6 @@ func (p *API) SetEnvironmentPeripherals(id string, usb, bluetooth bool) error {
 	return p.app.setEnvironmentPeripherals(id, preferences.Peripherals{USB: usb, Bluetooth: bluetooth})
 }
 
-// SetStationRules changes the rules that harden the device policy for every
-// environment.
-func (p *API) SetStationRules(rules settings.Rules) error { return p.app.setRules("", rules) }
-
-// SetEnvironmentRules changes the rules that harden the device policy for an
-// environment.
-func (p *API) SetEnvironmentRules(id string, rules settings.Rules) error {
-	return p.app.setRules(id, rules)
-}
-
 // SetEnvironmentScreens chooses the host screens of an environment, its
 // primary screen first.
 func (p *API) SetEnvironmentScreens(id string, outputs []string) error {

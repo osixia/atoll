@@ -1031,11 +1031,11 @@ func main() {
 		clipboardSending.separated()
 	}
 	// The rules of the devices too, for every islet and the Bluetooth.
-	deviceRuleStore.given = func() *policy.Setting[devices.Rules] { return applied().DevicesNow() }
+	deviceRuleStore.given = func() devices.Rules { return applied().DevicesNow() }
 	// And those of each islet the policy names.
-	deviceRuleStore.isletsGiven = func() func(id string) *policy.Setting[policy.IsletDevices] {
+	deviceRuleStore.isletsGiven = func() func(id string) *policy.IsletDevices {
 		of := isletPolicies()
-		return func(id string) *policy.Setting[policy.IsletDevices] { return of(id).DevicesNow() }
+		return func(id string) *policy.IsletDevices { return of(id).DevicesNow() }
 	}
 	deviceRuleStore.islets = trusted.IDs
 	bluetoothLocked := func() bool { return station.phaseNow() != agentv1.StationLock_PHASE_UNSPECIFIED }

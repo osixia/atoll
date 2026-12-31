@@ -483,8 +483,8 @@ func TestWithoutLockedForAll(t *testing.T) {
 // which imposes them, for the person or for everyone; refused without it.
 // Those of an islet say it themselves, the lock being that of the whole list.
 func TestMDMDeviceRules(t *testing.T) {
-	const parts = `"usbKindsOff":{"value":["usb/storage"]},"bluetoothKindsOff":{"value":["bluetooth/phone"]},"allowedDevices":{"value":[]},"deniedDevices":{"value":[]}`
-	keys := []string{"usbKindsOff", "bluetoothKindsOff", "allowedDevices", "deniedDevices"}
+	const parts = `"deviceRules":{"value":[{"bus":"usb","kind":"storage","allowed":false},{"bus":"usb","identity":"usb:1234:9abc:","allowed":true}]}`
+	keys := []string{"deviceRules"}
 	read := func(document string, locks map[string]Lock) (CheckedMDM, error) {
 		raw, err := SignMDM(MDMDocument{Computer: testAnchor.Computer, Kind: MDMPerson, Person: "p1", Revision: 1, Locks: locks, Document: []byte(document)}, testMDMKey)
 		if err != nil {
@@ -505,7 +505,7 @@ func TestMDMDeviceRules(t *testing.T) {
 		if err := p.Validate(); err != nil {
 			t.Fatalf("%s: in force: %v", lock, err)
 		}
-		if r := p.DevicesNow(); r == nil || len(r.Value.Off) != 2 || p.Locked["usbKindsOff"] != lock {
+		if r := p.DevicesNow(); len(r) != 2 || p.Locked["deviceRules"] != lock {
 			t.Fatalf("%s: rules in force %v, locks %v", lock, r, p.Locked)
 		}
 		for _, key := range keys {
@@ -520,11 +520,11 @@ func TestMDMDeviceRules(t *testing.T) {
 			}
 		}
 	}
-	if _, err := read(`{"usbKindsOff":{"value":["bluetooth/phone"]}}`, map[string]Lock{"usbKindsOff": LockAll}); err == nil {
+	if _, err := read(`{"deviceRules":{"value":[{"bus":"bluetooth","kind":"storage","allowed":false}]}}`, map[string]Lock{"deviceRules": LockAll}); err == nil {
 		t.Fatal("a kind of another bus accepted")
 	}
 	islet := func(imposed string) string {
-		return `{"islets":{"bureau":{"image":"osixia/debian","usbKindsOff":{"value":["usb/storage"]` + imposed + `}}}}`
+		return `{"islets":{"bureau":{"image":"osixia/debian","deviceRules":{"value":[{"bus":"usb","kind":"storage","allowed":false}]` + imposed + `}}}}`
 	}
 	for _, locks := range []map[string]Lock{nil, {"islets": LockPerson}, {"islets": LockAll}} {
 		c, err := read(islet(`,"imposed":true`), locks)
@@ -532,7 +532,7 @@ func TestMDMDeviceRules(t *testing.T) {
 			t.Fatalf("islet, %v: %v", locks, err)
 		}
 		p := ResolvePolicy(Policy{}, &MDMLayer[Policy]{Document: c.Policy, Locks: c.Locks})
-		if s := p.Islets["bureau"].USBKindsOff; s == nil || !s.Imposed {
+		if s := p.Islets["bureau"].DeviceRules; s == nil || !s.Imposed {
 			t.Fatalf("islet, %v: %v", locks, s)
 		}
 		if _, err := read(islet(""), locks); err == nil {

@@ -1,8 +1,9 @@
 import { useId, useState } from 'react';
 import { Lock, LockOpen } from 'lucide-react';
-import { api, type DevicePart, type InputOption, type LockDelayKey, type PersonLimit, type ProtectionGroup, type IsletRule, type IsletSetting, type State } from '@/bridge';
+import { api, type InputOption, type LockDelayKey, type PersonLimit, type ProtectionGroup, type IsletRule, type IsletSetting, type State } from '@/bridge';
 import { administrationShown } from '@/lib/admin';
 import type { SettingKey } from '@/lib/organization';
+import { sameRule } from '@/lib/device-types';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/dialog';
 import { Hint } from '@/components/hint';
 import { Button } from '@/components/ui/button';
@@ -115,18 +116,16 @@ export function TransferLock({state, rule, busy, run}: {state: State; rule: 'exp
   return <LockToggle state={state_} action={action} pressed={forbidden} busy={busy} lock={mdmLock(state, rule)} change={on => void run(() => api().SetTransferRule(rule, !on))}/>;
 }
 
-const devicePartKeys = {usbKinds: 'usbKindsOff', bluetoothKinds: 'bluetoothKindsOff', allowed: 'allowedDevices', denied: 'deniedDevices'} as const;
-
-// A part of the rules of the devices of every islet (desktop/device_policy.go):
-// closed, imposed as it is; open, the person's again.
-export function DeviceLock({state, part, what, busy, run}: {state: State; part: DevicePart; what: string; busy: boolean; run: Run}) {
-  if (!settingRules(state)) return null;
-  const p = state.devicePolicy ?? {};
-  const imposed = !!{usbKinds: p.usbKindsOff, bluetoothKinds: p.bluetoothKindsOff, allowed: p.allowed, denied: p.denied}[part];
-  const [state_, action] = imposed
-    ? ['Imposé : personne ne peut le changer.', 'Cliquez pour le rendre à chacun.']
-    : ['Chacun choisit.', `Cliquez pour imposer ${what}, tels qu’ils sont maintenant.`];
-  return <LockToggle state={state_} action={action} pressed={imposed} busy={busy} lock={mdmLock(state, devicePartKeys[part])} change={on => void run(() => api().FixDeviceRules(part, on))}/>;
+// Whether the policy lets a type of devices in, for every islet (id empty) or
+// for one (contracts/devices.ToIslet): closed, blocked for everyone here;
+// open, each chooses.
+export function DeviceKindLock({state, id, what, blocked, busy, set}: {state: State; id: string; what: string; blocked: boolean; busy: boolean; set(allowed: boolean): void}) {
+  if (id ? !isletRules(state, id) : !settingRules(state)) return null;
+  const where = id ? 'cet îlot' : 'tous les îlots';
+  const [state_, action] = blocked
+    ? [`Bloqué pour ${where}.`, `Cliquez pour autoriser de nouveau ${what}.`]
+    : ['Autorisé : chacun choisit.', `Cliquez pour bloquer ${what}.`];
+  return <LockToggle state={state_} action={action} pressed={blocked} busy={busy} lock={mdmLock(state, id ? 'islets' : 'deviceRules')} change={on => set(!on)}/>;
 }
 
 const names = (list: string[]) => list.map(name => `« ${name} »`).join(', ').replace(/, ([^,]*)$/, ' et $1');
@@ -165,12 +164,15 @@ export function ArchipelagoLock({state, group, busy, run}: {state: State; group:
 
 // Whether the policy forbids rule to the islet id, or imposes its setting:
 // for everyone, the switch then off and greyed.
-export const isletForbidden = (state: State, id: string, rule: IsletRule) => !!state.isletPolicies?.[id]?.forbidden.includes(rule);
+// The camera, also by the rules of the devices of the policy, the islet's first.
+const cameraRule = {bus: 'usb', kind: 'camera', allowed: false} as const;
+export const isletForbidden = (state: State, id: string, rule: IsletRule) => !!state.isletPolicies?.[id]?.forbidden.includes(rule)
+  || rule === 'camera' && (sameRule(state.isletPolicies?.[id]?.devices, cameraRule) ?? sameRule(state.devicePolicy, cameraRule))?.allowed === false;
 export const isletImposed = (state: State, id: string, setting: IsletSetting) => !!state.isletPolicies?.[id]?.imposed.includes(setting);
 
 // Whether the locks of the islet id show: the rules shown, and an islet the
 // policy can name (islet_policy.go).
-const isletRules = (state: State, id: string) => settingRules(state) && !!state.isletPolicies?.[id]?.nameable;
+export const isletRules = (state: State, id: string) => settingRules(state) && !!state.isletPolicies?.[id]?.nameable;
 
 // The lock beside what an islet may use (desktop/islet_policy.go): closed,
 // forbidden to this islet, on this computer and in its policy; open, the

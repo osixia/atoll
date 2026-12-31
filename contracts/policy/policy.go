@@ -54,13 +54,9 @@ type Policy struct {
 	// and of copied text between islets (sending.go).
 	FileSending      *Setting[Sending] `json:"fileSending,omitempty"`
 	ClipboardSending *Setting[Sending] `json:"clipboardSending,omitempty"`
-	// USBKindsOff, BluetoothKindsOff, AllowedDevices and DeniedDevices are
-	// the rules of the devices for the whole computer, each imposed or
+	// DeviceRules are the rules of the devices for every islet, imposed or
 	// absent (devices.go).
-	USBKindsOff       *Setting[[]string]      `json:"usbKindsOff,omitempty"`
-	BluetoothKindsOff *Setting[[]string]      `json:"bluetoothKindsOff,omitempty"`
-	AllowedDevices    *Setting[[]devices.Ref] `json:"allowedDevices,omitempty"`
-	DeniedDevices     *Setting[[]devices.Ref] `json:"deniedDevices,omitempty"`
+	DeviceRules *Setting[devices.Rules] `json:"deviceRules,omitempty"`
 	// Lend is whether a device only the computer can drive may be lent to
 	// it by the USB VM (lend.go).
 	Lend *Setting[Lend] `json:"lend,omitempty"`
@@ -410,7 +406,7 @@ func (p Policy) Validate() error {
 	if err := p.validateVault(); err != nil {
 		return err
 	}
-	if err := p.validateDevices(); err != nil {
+	if err := validateDevices(p.DeviceRules, p.Imposed); err != nil {
 		return err
 	}
 	if p.Lend != nil {

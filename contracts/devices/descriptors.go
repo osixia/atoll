@@ -27,6 +27,11 @@ const (
 // may declare it.
 var unestablished = Interface{}
 
+// unreadable stands for descriptors that cannot be read: USBKind then
+// refuses the device to the islets, whatever the rules. Its class is reserved
+// too.
+var unreadable = Interface{Subclass: 0xff}
+
 // ParseUSB reads the functions a USB device declares in its descriptors, as
 // the descriptors file of sysfs gives them: those of every configuration and
 // of every alternate setting, each once. The kernel of the computer serves
@@ -99,7 +104,7 @@ func ParseUSB(raw []byte) ([]Interface, error) {
 // USBFunctions gives the functions of the USB device of the directory dir of
 // sysfs, by its descriptors (ParseUSB). When they cannot be read, those the
 // kernel serves now, current, so that a keyboard, a mouse or a sound card
-// still serves the computer, with one unestablished: no islet gets it.
+// still serves the computer, with one unreadable: no islet gets it.
 func USBFunctions(dir string, current []Interface) []Interface {
 	if raw, err := readDescriptors(filepath.Join(dir, "descriptors")); err == nil {
 		if functions, err := ParseUSB(raw); err == nil {
@@ -108,11 +113,11 @@ func USBFunctions(dir string, current []Interface) []Interface {
 	}
 	var functions []Interface
 	for _, i := range current {
-		if len(functions) < MaxUSBFunctions-1 && i != unestablished && !slices.Contains(functions, i) {
+		if len(functions) < MaxUSBFunctions-1 && i != unestablished && i != unreadable && !slices.Contains(functions, i) {
 			functions = append(functions, i)
 		}
 	}
-	return append(functions, unestablished)
+	return append(functions, unreadable)
 }
 
 func readDescriptors(path string) ([]byte, error) {

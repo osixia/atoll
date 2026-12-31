@@ -191,7 +191,7 @@ export interface Portal { detected: boolean; open: boolean; network: string; una
 // active one, if the policy allows it there; otherwise it waits on the host.
 // Keyboards and mice stay on the host.
 export type DeviceKind = 'storage' | 'smartcard' | 'printer' | 'keyboard' | 'mouse' | 'network' | 'audio' | 'camera'
-  | 'phone' | 'computer' | 'adapter' | 'dock' | 'ups' | 'other' | 'unknown';
+  | 'phone' | 'computer' | 'adapter' | 'dock' | 'ups' | 'other' | 'unknown' | 'unreadable';
 export type Bus = 'usb' | 'bluetooth';
 export type ShownKind = DeviceKind | 'security-key';
 export const isInput = (kind: DeviceKind) => kind === 'keyboard' || kind === 'mouse';
@@ -399,14 +399,14 @@ export interface Waves { still: boolean; hidden: boolean; lightsHidden: boolean 
 // (islet_policy.go). nameable: the policy can name it, so its rules can be
 // set; an islet whose publisher is not recognised cannot.
 export type IsletRule = 'microphone' | 'speakers' | 'network' | 'localNetwork' | 'internet' | 'wired' | 'wifi' | 'usb' | 'bluetooth' | 'camera' | 'sendFiles' | 'receiveFiles' | 'receiveAsIs' | 'sendText' | 'receiveText' | 'openUrls' | 'multiScreen' | 'copies' | 'resets' | 'removals';
-export type IsletSetting = 'usbKinds' | 'bluetoothKinds' | 'allowedDevices' | 'deniedDevices' | 'memory' | 'cpus' | 'backups' | 'backupsKept' | 'color' | 'icon' | 'background' | 'virtualization' | 'secureBoot' | 'graphics3d';
-// devices: each part of the rules of its devices the policy imposes, as it
-// gives it, absent the others, as devicePolicy for the whole computer.
+export type IsletSetting = 'memory' | 'cpus' | 'backups' | 'backupsKept' | 'color' | 'icon' | 'background' | 'virtualization' | 'secureBoot' | 'graphics3d';
+// devices: the rules of the policy for its devices, as devicePolicy for
+// every islet.
 // renewal: what the policy says of the new versions of the islet worked in
 // (backup "yes" or "no" imposed, "" the person's; days 0 without limit).
 // close: the time it is given to close, seconds of its entry (0 without)
 // and default, by its system.
-export interface IsletPolicy { graphics3d?: boolean; emulated?: boolean; windows?: boolean; nameable: boolean; nameImposed?: boolean; forbidden: IsletRule[]; byFile?: ('resets' | 'removals')[]; imposed: IsletSetting[]; devices: {usbKindsOff?: string[]; bluetoothKindsOff?: string[]; allowed?: DeviceRef[]; denied?: DeviceRef[]}; renewal?: {imposed: boolean; backup: '' | 'yes' | 'no'; days: number}; close?: {seconds: number; default: number} }
+export interface IsletPolicy { graphics3d?: boolean; emulated?: boolean; windows?: boolean; nameable: boolean; nameImposed?: boolean; forbidden: IsletRule[]; byFile?: ('resets' | 'removals')[]; imposed: IsletSetting[]; devices: DeviceRule[]; renewal?: {imposed: boolean; backup: '' | 'yes' | 'no'; days: number}; close?: {seconds: number; default: number} }
 // erased: the islets, by identifier, erased with their files when it is
 // opened again (desktop/withdrawn.go).
 export interface GroupPolicy { nameImposed: boolean; cohabitationImposed: boolean; fixed: boolean; erased?: string[] }
@@ -673,8 +673,8 @@ export interface State {
   groupPolicies?: Record<string, GroupPolicy>;
   groupImposed?: string[];
   // Rules that harden the device policy, for every environment and for each
-  // one by identifier; hardenedKinds are the kinds they can turn off.
-  stationRules: DeviceRules; devicePolicy?: DevicePolicy; isolation?: Partial<Record<ProtectionGroup, boolean>> | null; bluetoothBeforeOpening?: boolean; startAccessibility?: StartAccessibility | null; organizationBackground?: {given: boolean; own: boolean; version: number; mine: boolean}; environmentRules: Record<string, DeviceRules>; hardenedKinds: string[];
+  // one by identifier; hardenedKinds are the kinds a rule can name.
+  stationRules: DeviceRule[]; devicePolicy?: DeviceRule[]; isolation?: Partial<Record<ProtectionGroup, boolean>> | null; bluetoothBeforeOpening?: boolean; startAccessibility?: StartAccessibility | null; organizationBackground?: {given: boolean; own: boolean; version: number; mine: boolean}; environmentRules: Record<string, DeviceRule[]>; hardenedKinds: string[];
   // What the computer gives no islet at all, kept by osixia-atoll-agent
   // whoever holds the USB, the USB VM or the computer.
   deviceAccess: {available: boolean; usbEnabled: boolean; cameraEnabled: boolean; microphoneEnabled: boolean; speakersEnabled: boolean; microphoneImposed?: boolean; speakersImposed?: boolean; usbImposed?: boolean; cameraImposed?: boolean};
@@ -775,20 +775,13 @@ export interface EnvironmentAudio { output: boolean; input: boolean }
 // Whether an environment may receive USB and Bluetooth devices, within the
 // policy.
 export interface EnvironmentPeripherals { usb: boolean; bluetooth: boolean }
-// A device in a list of rules: an identity ending with ":" names a model.
-// kind is the one the device was shown as when the rule was made, absent when
-// not known: shown, never decided with.
-export interface DeviceRef { bus: Bus; identity: string; name: string; kind?: ShownKind }
-// Rules harden the device policy: kinds turned off, as "usb/storage"; a white
-// list, which, when it holds devices of a bus, lets only them through on that
-// bus; and a black list.
+// A rule lets in or blocks what it names (ARCHITECTURE.md 10.4): a device by
+// its identity, a model when it ends with ":", its name and its kind only
+// shown; or, without identity, every device of kind.
+export interface DeviceRule { bus: Bus; identity?: string; name?: string; kind?: ShownKind; allowed: boolean }
 // The options of the keyboard and the mouse the policy gives one by one.
 export type InputOption = 'keyboardLayout' | 'keyboardRepeat' | 'pointerLeftHanded' | 'pointerSpeed' | 'naturalScroll' | 'pointerAcceleration'
   | 'touchpadTapToClick' | 'touchpadDisableWhileTyping' | 'touchpadDisableWithMouse';
-export interface DeviceRules { off: string[] | null; allow: DeviceRef[] | null; deny: DeviceRef[] | null }
-// The parts of the rules of every islet the policy imposes, each absent when it does not.
-export interface DevicePolicy { usbKindsOff?: string[]; bluetoothKindsOff?: string[]; allowed?: DeviceRef[]; denied?: DeviceRef[] }
-export type DevicePart = 'usbKinds' | 'bluetoothKinds' | 'allowed' | 'denied';
 interface API {
   Snapshot(): Promise<State>;
   About(): Promise<AboutReport>;
@@ -1069,9 +1062,10 @@ interface API {
   SetGroupRelease(group: string, release: GroupRelease): Promise<void>;
   // Names a group, empty for its name by default.
   SetGroupName(group: string, name: string): Promise<void>;
-  // Change the rules of the station, or of an environment.
-  SetStationRules(rules: DeviceRules): Promise<void>;
-  FixDeviceRules(part: DevicePart, imposed: boolean): Promise<void>;
+  // Set or take away a rule of the devices, for every islet (id empty) or for
+  // one: of the person, or of the policy in the administrator mode.
+  SetDeviceRule(id: string, rule: DeviceRule, set: boolean): Promise<void>;
+  SetPolicyDeviceRule(id: string, rule: DeviceRule, set: boolean): Promise<void>;
   SetIsolation(group: ProtectionGroup, imposed: boolean, isolated: boolean): Promise<void>;
   // erase: the administrator confirmed that the islets opening it erases go
   // with their files (GroupPolicy.erased).
@@ -1079,7 +1073,6 @@ interface API {
   // The person has seen that the islet, erased by the policy, is gone.
   SeeWithdrawnIslet(id: string): Promise<void>;
   SetDeviceAccess(kind: 'usb' | 'camera' | 'microphone' | 'speakers', enabled: boolean): Promise<void>;
-  SetEnvironmentRules(id: string, rules: DeviceRules): Promise<void>;
   // The sends of files between islets: the rule of the computer, that of an
   // islet, and the answers to an offer.
   SetFileSending(enabled: boolean): Promise<void>;

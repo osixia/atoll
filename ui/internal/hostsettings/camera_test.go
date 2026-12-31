@@ -99,8 +99,8 @@ func TestCameraExclusiveAssignmentAndRevocation(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	if p.holders[address] != "debian" || h.Snapshot().Devices[0].Hardened {
-		t.Fatal("obsolete global camera rule must not override per-environment permissions")
+	if p.holders[address] != "debian" || h.Snapshot().Devices[0].Refusal != "" {
+		t.Fatal("a camera its islet lets in taken back by a rule of every islet")
 	}
 	if err := h.Harden(settings.Hardening{Environment: func(_ string, d settings.Device) bool { return d.Kind != settings.KindCamera }}); err != nil {
 		t.Fatal(err)

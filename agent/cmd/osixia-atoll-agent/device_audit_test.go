@@ -42,7 +42,7 @@ func TestDeviceRulesAudit(t *testing.T) {
 	usb := &accessUSBFixture{state: &agentv1.UsbVm{Connected: true, Devices: []*agentv1.UsbDevice{storage, network}}}
 	call := enforceDeviceRules(func(context.Context, *agentv1.Request) *agentv1.Response { return &agentv1.Response{} }, usb, s)
 	ctx := context.Background()
-	off := &agentv1.DeviceRules{Computer: &agentv1.DeviceRuleSet{Off: []string{"usb/storage"}}}
+	off := &agentv1.DeviceRules{Computer: &agentv1.DeviceRuleSet{Rules: []*agentv1.DeviceRule{{Bus: "usb", Kind: "storage"}}}}
 	if r := call(ctx, &agentv1.Request{Action: agentv1.Action_ACTION_SET_DEVICE_RULES, DeviceRules: off}); r.Error != "" {
 		t.Fatal(r.Error)
 	}

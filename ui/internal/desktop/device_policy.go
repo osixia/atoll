@@ -3,83 +3,84 @@ package desktop
 import (
 	"errors"
 	"maps"
-	"slices"
-	"strings"
 
+	devicekinds "github.com/osixia/atoll/contracts/devices"
 	"github.com/osixia/atoll/contracts/policy"
+	"github.com/osixia/atoll/ui/internal/environments"
 	"github.com/osixia/atoll/ui/internal/settings"
 )
 
-// The rules of the devices the policy imposes on the whole computer
-// (contracts/policy devices.go), set in the advanced settings of the page
-// Périphériques, a lock beside each of their four parts: closed, the part
-// as it is now is imposed, greyed for everyone; open, it is the person's
-// again, as it was. osixia-atoll-agent accepts the change in the administrator mode
-// only, and keeps the person's rules within them.
+// The rules of the devices (ARCHITECTURE.md 10.4) are changed one at a time,
+// for every islet (id "") or for one: the person's, which osixia-atoll-agent
+// keeps, or, in the administrator mode, which alone it accepts them in, those
+// of the policy.
 
-// DevicePolicy is, for the interface, each part the policy imposes, absent
-// when it does not.
-type DevicePolicy struct {
-	USBKindsOff       *[]string             `json:"usbKindsOff,omitempty"`
-	BluetoothKindsOff *[]string             `json:"bluetoothKindsOff,omitempty"`
-	Allowed           *[]settings.DeviceRef `json:"allowed,omitempty"`
-	Denied            *[]settings.DeviceRef `json:"denied,omitempty"`
-}
+// shownRules are the rules of the policy for the interface, never null.
+func shownRules(r settings.Rules) settings.Rules { return append(settings.Rules{}, r...) }
 
-func imposedPart[T any](s *policy.Setting[T], all bool) *T {
-	if !policy.Imposed(s, all) {
-		return nil
-	}
-	v := s.Value
-	return &v
-}
-
-func (a *App) devicePolicy() DevicePolicy {
+// devicePlaces are the rules of the policy and of the person for the islet
+// id, "" for the computer.
+func (a *App) devicePlaces(id string) (given, mine devicekinds.Places) {
 	p := a.policy()
-	return DevicePolicy{USBKindsOff: imposedPart(p.USBKindsOff, p.Imposed), BluetoothKindsOff: imposedPart(p.BluetoothKindsOff, p.Imposed),
-		Allowed: imposedPart(p.AllowedDevices, p.Imposed), Denied: imposedPart(p.DeniedDevices, p.Imposed)}
+	given.All, mine.All = p.DevicesNow(), a.stationRules()
+	if id != "" {
+		if d := p.IsletOf(a.isletKey(id)).DevicesNow(); d != nil {
+			given.Islet = d.Rules
+		}
+		mine.Islet = a.environmentRules(id)
+	}
+	return given, mine
 }
 
-// withinPolicy hardens the rules of every islet by those the policy
-// imposes, which osixia-atoll-agent refuses them to loosen: a policy received
-// from elsewhere does not block the person's changes.
-func (a *App) withinPolicy(r settings.Rules) settings.Rules {
-	if given := a.policy().DevicesNow(); given != nil {
-		return given.Value.Harden(r)
+// changedRules are rules with rule, or without it.
+func changedRules(rules settings.Rules, rule settings.Rule, set bool) (settings.Rules, error) {
+	if set {
+		rules = rules.With(rule)
+	} else {
+		rules = rules.Without(rule)
 	}
-	return r
+	return rules, rules.Validate()
 }
 
-var errUnknownPart = errors.New("Cette partie des règles des périphériques n’existe pas.")
+// SetDeviceRule sets a rule of the person, or takes it away.
+func (p *API) SetDeviceRule(id string, rule settings.Rule, set bool) error {
+	now := p.app.stationRules()
+	if id != "" {
+		now = p.app.environmentRules(id)
+	}
+	rules, err := changedRules(now, rule, set)
+	if err != nil {
+		return err
+	}
+	return p.app.setRules(id, rules)
+}
 
-// FixDeviceRules, in the administrator mode, imposes the part of the rules
-// of every islet as they are now (usbKinds, bluetoothKinds, allowed,
-// denied), or gives it back to the person.
-func (p *API) FixDeviceRules(part string, imposed bool) error {
-	now := p.app.withinPolicy(p.app.stationRules())
-	kinds := func(bus string) []string {
-		return slices.DeleteFunc(slices.Clone(now.Off), func(k string) bool { return !strings.HasPrefix(k, bus+"/") })
-	}
-	refs := func(list []settings.DeviceRef) []settings.DeviceRef {
-		if list == nil {
-			return []settings.DeviceRef{}
+// SetPolicyDeviceRule sets a rule of the policy, or takes it away, in the
+// administrator mode.
+func (p *API) SetPolicyDeviceRule(id string, rule settings.Rule, set bool) error {
+	change := func(s *policy.Setting[devicekinds.Rules]) (*policy.Setting[devicekinds.Rules], error) {
+		var now devicekinds.Rules
+		if s != nil {
+			now = s.Value
 		}
-		return slices.Clone(list)
-	}
-	return p.app.editPolicy(func(c *policy.Policy) error {
-		switch part {
-		case "usbKinds":
-			c.USBKindsOff = fixed(kinds(settings.BusUSB), imposed)
-		case "bluetoothKinds":
-			c.BluetoothKindsOff = fixed(kinds(settings.BusBluetooth), imposed)
-		case "allowed":
-			c.AllowedDevices = fixed(refs(now.Allow), imposed)
-		case "denied":
-			c.DeniedDevices = fixed(refs(now.Deny), imposed)
-		default:
-			return errUnknownPart
+		rules, err := changedRules(now, rule, set)
+		if err != nil || len(rules) == 0 {
+			return nil, err
 		}
-		return nil
+		return &policy.Setting[devicekinds.Rules]{Value: rules, Imposed: true}, nil
+	}
+	if id == "" {
+		return p.app.editPolicy(func(c *policy.Policy) (err error) {
+			c.DeviceRules, err = change(c.DeviceRules)
+			return err
+		})
+	}
+	if _, ok := environments.Find(id); !ok {
+		return errNoIslet
+	}
+	return p.app.changeIsletPolicy(id, func(i *policy.Islet) (err error) {
+		i.DeviceRules, err = change(i.DeviceRules)
+		return err
 	})
 }
 

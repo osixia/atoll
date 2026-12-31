@@ -58,20 +58,17 @@ func TestShownKind(t *testing.T) {
 	}
 }
 
-func TestRefKind(t *testing.T) {
-	ref := Ref{Bus: BusUSB, Identity: "usb:1234:5678:A1", Name: "Rouge"}
+// The kind a rule was made with is kept, bounded, and never decides.
+func TestRuleShownKind(t *testing.T) {
+	rule := Rule{Bus: BusUSB, Identity: "usb:1234:5678:A1", Name: "Rouge"}
 	for _, kind := range append([]string{""}, ShownKinds...) {
-		ref.Kind = kind
-		if err := (Rules{Deny: []Ref{ref}}).Validate(); err != nil {
+		rule.Kind = kind
+		if err := (Rules{rule}).Validate(); err != nil {
 			t.Errorf("%q: %v", kind, err)
 		}
-		// The kind kept never decides.
-		if (Rules{Deny: []Ref{ref}}).Reason(KindStorage, BusUSB, "usb:1234:5678:A1") == "" || (Rules{Allow: []Ref{ref}}).Reason(KindStorage, BusUSB, "usb:1234:5678:A1") != "" {
+		if ToIslet(Places{}, Places{All: Rules{rule}}, KindStorage, BusUSB, "usb:1234:5678:A1", false) != NotOffered ||
+			ToIslet(Places{}, Places{All: Rules{rule}}, KindStorage, BusUSB, "usb:1234:5678:B2", false) != "" {
 			t.Errorf("%q changes the decision", kind)
 		}
-	}
-	ref.Kind = "fantaisie"
-	if (Rules{Allow: []Ref{ref}}).Validate() == nil {
-		t.Error("unknown kind kept")
 	}
 }
