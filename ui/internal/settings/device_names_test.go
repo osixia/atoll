@@ -89,13 +89,13 @@ func TestLabelDevices(t *testing.T) {
 		d.Paired = true
 		return d
 	}
-	const audio = "Périphérique audio (se présente comme : "
+	const audio = "Périphérique audio (nom annoncé : "
 	for name, c := range map[string]struct {
 		devices []Device
 		want    []string
 	}{
 		"alone":           {[]Device{usb("a", "Stockage USB", "Clavier"), usb("b", "Clavier", "X")}, []string{"Stockage USB", "Clavier"}},
-		"same type":       {[]Device{usb("a", "Stockage USB", "Rouge"), usb("b", "Stockage USB", "")}, []string{"Stockage USB (se présente comme : Rouge)", "Stockage USB"}},
+		"same type":       {[]Device{usb("a", "Stockage USB", "Rouge"), usb("b", "Stockage USB", "")}, []string{"Stockage USB (nom annoncé : Rouge)", "Stockage USB"}},
 		"around, told":    {[]Device{around("a", "Un"), around("b", "Deux")}, []string{audio + "Un)", audio + "Deux)"}},
 		"around no noise": {[]Device{saved("a", "Un"), around("b", "Deux")}, []string{"Périphérique audio", audio + "Deux)"}},
 		"both saved":      {[]Device{saved("a", "Un"), saved("b", "Deux")}, []string{audio + "Un)", audio + "Deux)"}},

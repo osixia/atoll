@@ -32,6 +32,11 @@ export function cardSurface(look: HomeCards | undefined, color: string, outlined
   };
 }
 
+// A card of the home page lightens a little under the pointer, over its
+// background and its islet, under its words: a look only, the card itself does
+// nothing.
+export const cardHover = "before:pointer-events-none before:absolute before:inset-0 before:z-0 before:transition-colors before:content-[''] hover:before:bg-foreground/[0.025]";
+
 // Sober: the icon of the islet, large at the bottom right, a little cut by
 // the edge, as on the tiles of « Cet ordinateur », in its colour; fainter
 // under a question of the card, which may run over it.
@@ -45,6 +50,8 @@ export function CardIcon({environment, faint}: {environment: Pick<EnvironmentSta
 // personalization chooses: Atoll, the islet of its environment moving under
 // its sky, at the bottom right, its front wavelets at the edge of the card;
 // Sober, no scene, its icon alone (CardIcon).
+// Always lively, whatever the waves of the background: who wants it calm takes
+// Sober; still only while the energy profile saves energy.
 export function CardDecor({look, color, phase, sky, still}: {look?: HomeCards; color: string; phase: number; sky: Sky; still?: boolean}) {
   if (look === 'sober') return null;
   // A layer over the whole card holds the width the ship crosses (cqw), so

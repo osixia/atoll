@@ -221,8 +221,8 @@ func TestAppearanceChosen(t *testing.T) {
 	if s.Chosen(ChosenWavesStill) {
 		t.Fatal("chosen before any choice")
 	}
-	_ = s.SetWaves(Waves{Still: true})
-	if again := Load(path); !again.Chosen(ChosenWavesStill) || again.Chosen(ChosenWavesHidden) || again.Chosen(ChosenHomeCards) {
+	_ = s.SetWaves(Waves{Still: true, LightsHidden: true})
+	if again := Load(path); !again.Chosen(ChosenWavesStill) || !again.Chosen(ChosenLightsHidden) || !again.Waves().LightsHidden || again.Chosen(ChosenWavesHidden) || again.Chosen(ChosenHomeCards) {
 		t.Fatal("choices not kept")
 	}
 }

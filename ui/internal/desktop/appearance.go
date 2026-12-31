@@ -33,7 +33,8 @@ func (a *App) askDevices() bool {
 func (a *App) Waves() preferences.Waves {
 	mine, p := a.Preferences.Waves(), a.policy()
 	return preferences.Waves{Still: given(p.WavesStill, p.Imposed, a.Preferences.Chosen(preferences.ChosenWavesStill), mine.Still),
-		Hidden: given(p.WavesHidden, p.Imposed, a.Preferences.Chosen(preferences.ChosenWavesHidden), mine.Hidden)}
+		Hidden:       given(p.WavesHidden, p.Imposed, a.Preferences.Chosen(preferences.ChosenWavesHidden), mine.Hidden),
+		LightsHidden: given(p.LightsHidden, p.Imposed, a.Preferences.Chosen(preferences.ChosenLightsHidden), mine.LightsHidden)}
 }
 
 func (a *App) homeCards() preferences.HomeCards {
@@ -47,6 +48,7 @@ type AppearanceImposed struct {
 	BatteryPercentage bool     `json:"batteryPercentage"`
 	WavesHidden       bool     `json:"wavesHidden"`
 	WavesStill        bool     `json:"wavesStill"`
+	LightsHidden      bool     `json:"lightsHidden"`
 	HomeCards         bool     `json:"homeCards"`
 	Background        bool     `json:"background"`
 	Colors            []string `json:"colors"`
@@ -56,7 +58,7 @@ type AppearanceImposed struct {
 func (a *App) appearanceImposed() AppearanceImposed {
 	p := a.policy()
 	r := AppearanceImposed{BatteryPercentage: policy.Imposed(p.BatteryPercentage, p.Imposed),
-		WavesHidden: policy.Imposed(p.WavesHidden, p.Imposed), WavesStill: policy.Imposed(p.WavesStill, p.Imposed), HomeCards: policy.Imposed(p.HomeCards, p.Imposed), Background: a.backgroundImposed(), Colors: []string{}, Icons: []string{}}
+		WavesHidden: policy.Imposed(p.WavesHidden, p.Imposed), WavesStill: policy.Imposed(p.WavesStill, p.Imposed), LightsHidden: policy.Imposed(p.LightsHidden, p.Imposed), HomeCards: policy.Imposed(p.HomeCards, p.Imposed), Background: a.backgroundImposed(), Colors: []string{}, Icons: []string{}}
 	for _, e := range environments.List() {
 		i := p.IsletOf(a.isletKey(e.ID))
 		if policy.Imposed(i.Color, false) {

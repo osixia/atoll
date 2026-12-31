@@ -71,7 +71,7 @@ function DeviceList({title, description, refs, devices, lock, locked = false, bu
           </ItemContent>
           <ItemActions>
             <Hint label="Retirer de la liste">
-              <Button variant="ghost" size="icon-sm" aria-label={`Retirer ${announced ? `${name} (se présente comme : ${announced})` : name}`} disabled={busy}
+              <Button variant="ghost" size="icon-sm" aria-label={`Retirer ${announced ? `${name} (nom annoncé : ${announced})` : name}`} disabled={busy}
                 onClick={() => change(refs.filter(o => o !== r))} className={locked ? 'invisible' : undefined}><X/></Button>
             </Hint>
           </ItemActions>

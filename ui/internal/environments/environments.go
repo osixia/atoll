@@ -37,6 +37,10 @@ type Environment struct {
 	// can be removed; Verified tells that a key we trust signed its file.
 	Imported bool `json:"imported"`
 	Verified bool `json:"verified"`
+	// Publisher is who signed it, its identifier here and its name for the
+	// page (desktop.App); empty for an islet not verified, whatever its file
+	// says (ARCHITECTURE.md 12.9).
+	Publisher string `json:"publisher,omitempty"`
 	// ImageName names its image, of which one more instance may be made
 	// (islets.Store.NewInstance); empty when none may.
 	ImageName string `json:"imageName,omitempty"`

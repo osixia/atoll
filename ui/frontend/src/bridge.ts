@@ -2,7 +2,7 @@
 // devices holds USB and Bluetooth, input the keyboard and the mouse.
 // The page of an islet added from a file carries its identifier.
 export type IsletPanel = `islet-${string}`;
-export type Panel = 'sharing' | 'home' | 'sound' | 'network' | 'energy' | 'screen' | 'devices' | 'input' | 'settings' | 'windows' | 'about' | 'details' | 'questions' | 'shortcuts' | 'exchanges' | 'protection' | 'space' | 'updates' | 'organization' | 'computer' | 'persons' | 'transfer' | 'administration' | IsletPanel | IsletSettingsPanel | IsletResourcesPanel;
+export type Panel = 'sharing' | 'home' | 'sound' | 'network' | 'energy' | 'screen' | 'devices' | 'input' | 'settings' | 'windows' | 'about' | 'details' | 'questions' | 'shortcuts' | 'exchanges' | 'protection' | 'space' | 'updates' | 'organization' | 'computer' | 'persons' | 'transfer' | 'administration' | IsletPanel | IsletSettingsPanel | IsletBackupsPanel | IsletResourcesPanel;
 export const isIsletPanel = (panel: unknown): panel is IsletPanel => typeof panel === 'string' && /^islet-[a-z0-9]{8}$/.test(panel);
 // The settings of an islet, a page after its own: « debian/settings ».
 export type IsletSettingsPanel = `${string}/settings`;
@@ -11,6 +11,10 @@ export const isIsletSettingsPanel = (panel: unknown): panel is IsletSettingsPane
 // The islet a page of settings belongs to.
 export const isletOfSettings = (panel: IsletSettingsPanel) => panel.slice(0, -'/settings'.length) as Panel;
 export const isletSettings = (id: string) => `${id}/settings` as IsletSettingsPanel;
+export type IsletBackupsPanel = `${string}/backups`;
+export const isIsletBackupsPanel = (panel: unknown): panel is IsletBackupsPanel => typeof panel === 'string' && /^[a-z0-9][a-z0-9-]{0,63}\/backups$/.test(panel);
+export const isletOfBackups = (panel: IsletBackupsPanel) => panel.slice(0, -'/backups'.length) as Panel;
+export const isletBackups = (id: string) => `${id}/backups` as IsletBackupsPanel;
 export type IsletResourcesPanel = `${string}/resources`;
 export const isIsletResourcesPanel = (panel: unknown): panel is IsletResourcesPanel => typeof panel === 'string' && /^[a-z0-9][a-z0-9-]{0,63}\/resources$/.test(panel);
 export const isletOfResources = (panel: IsletResourcesPanel) => panel.slice(0, -'/resources'.length) as Panel;
@@ -388,7 +392,7 @@ export interface FileSending { available: boolean; enabled: boolean; noSend: str
 // The look of the cards of the home page: atoll, the islet moving under its sky; sober, a still icon of the state.
 export type HomeCards = 'atoll' | 'sober';
 // How the waves behind the interface show: still, they do not drift; hidden, not drawn.
-export interface Waves { still: boolean; hidden: boolean }
+export interface Waves { still: boolean; hidden: boolean; lightsHidden: boolean }
 // An islet the policy requires, not here yet: arriving, its download or
 // its check under way; waiting; missing from the catalogs of this computer.
 // What an islet may be forbidden, and its settings the policy may impose
@@ -492,7 +496,7 @@ export interface State {
   // The islets that take the microphone now, and whether an islet is being
   // copied from a USB key: told before a change of protection cuts them.
   microphoneUsedBy?: string[]; keyCopy?: boolean;
-  policyImposed?: {input?: Partial<Record<InputOption, boolean>>; powerProfile: boolean; optimizeOnBattery?: boolean; voiceEnhancement: boolean; reducedUsbAudio: boolean; askDevices?: boolean; screenOff: boolean; defaultIslet: boolean;
+  policyImposed?: {input?: Partial<Record<InputOption, boolean>>; powerProfile: boolean; optimizeOnBattery?: boolean; voiceEnhancement: boolean; reducedUsbAudio: boolean; askDevices?: boolean; screenOff: boolean;
     // Forbidden by the policy; airplane, both radios, the airplane mode imposed.
     wifiOff: boolean; cableOff: boolean; bluetoothOff: boolean; airplane: boolean;
     openWifiOff: boolean; weakWifiOff: boolean; onlyOrgWifi: boolean; relayedCardsOff: boolean; portalPagesOff?: boolean; vpnManageOff: boolean; vpnAssignOff: boolean; vpnConnectOff: boolean; fileSendingOff: boolean; clipboardSendingOff: boolean};
@@ -503,7 +507,7 @@ export interface State {
   certificateNotice?: {soon: number; verySoon: number};
   orgNetworks?: OrgNetworks;
   networkCertificate?: NetworkCertificate;
-  appearanceImposed?: {batteryPercentage: boolean; wavesHidden: boolean; wavesStill: boolean; homeCards: boolean; background: boolean; colors: string[]; icons: string[]};
+  appearanceImposed?: {batteryPercentage: boolean; wavesHidden: boolean; wavesStill: boolean; lightsHidden: boolean; homeCards: boolean; background: boolean; colors: string[]; icons: string[]};
   // The airplane mode: the Wi-Fi and the Bluetooth off, back as they were after.
   airplane: boolean;
   waves?: Waves;
@@ -623,7 +627,6 @@ export interface State {
   // Host screens of each environment, by identifier, its primary screen
   // first; empty without bars.
   environmentScreens: Record<string, string[]>;
-  defaultIslet?: string;
   // Sound of the host each environment gets, by identifier.
   environmentAudio: Record<string, EnvironmentAudio>;
   // Buses each environment may receive devices from, by identifier.
@@ -729,7 +732,7 @@ export type EnvironmentOperation = '' | 'opening' | 'closing' | 'releasing' | 's
 // be forced (ForceCloseEnvironment), until it is off.
 // unplugged is true for one put aside, still open, because its screens were
 // unplugged, until it shows again.
-export interface EnvironmentStatus { id: string; name: string; color: string; icon: string; backupable: boolean; imported?: boolean; verified?: boolean; imageName?: string; state: EnvironmentState; shown: boolean; operation: EnvironmentOperation; unplugged: boolean; stuck: boolean; openFailed?: boolean }
+export interface EnvironmentStatus { id: string; name: string; color: string; icon: string; backupable: boolean; imported?: boolean; verified?: boolean; publisher?: string; imageName?: string; state: EnvironmentState; shown: boolean; operation: EnvironmentOperation; unplugged: boolean; stuck: boolean; openFailed?: boolean }
 // automatic: made by itself on closing; the oldest of them go by themselves.
 export interface BackupPoint { id: string; name: string; created: number; automatic?: boolean }
 // Whether an islet saves itself when it closes, at most once a day, and how
@@ -910,7 +913,7 @@ interface API {
   SetBatteryPercentage(on: boolean): Promise<void>;
   SetAskDevices(on: boolean): Promise<void>;
   SetAirplaneMode(on: boolean): Promise<void>;
-  SetWaves(still: boolean, hidden: boolean): Promise<void>;
+  SetWaves(still: boolean, hidden: boolean, lightsHidden: boolean): Promise<void>;
   SetHomeCards(cards: HomeCards): Promise<void>;
   SetBackground(file: USBFile): Promise<void>;
   RemoveBackground(): Promise<void>;
@@ -964,16 +967,16 @@ interface API {
   IsletSources(): Promise<IsletSources>;
   IsletFiles(): Promise<IsletFiles>;
   PreviewIslet(file: IsletFile): Promise<IsletPreview>;
-  AddIslet(file: IsletFile): Promise<string>;
+  AddIslet(file: IsletFile, group: string): Promise<string>;
   CatalogIslets(): Promise<CatalogIslets>;
-  AddCatalogIslet(source: string, id: string, version: string, tag: string): Promise<string>;
+  AddCatalogIslet(source: string, id: string, version: string, tag: string, group: string): Promise<string>;
   PreviewCatalog(address: string, challenge: string, token: string): Promise<CatalogCandidate>;
   TrustCatalog(id: string, token: string): Promise<void>;
   ForgetCatalog(address: string): Promise<void>;
   AddPolicyCatalog(address: string, key: string, token: string): Promise<void>;
   SetPolicyCatalogToken(publisher: string, token: string): Promise<void>;
   RemovePolicyCatalog(publisher: string): Promise<void>;
-  StartIsletCreator(): Promise<void>;
+  StartIsletCreator(group: string): Promise<void>;
   CancelAddIslet(): Promise<void>;
   ResetIslet(id: string): Promise<void>;
   AddInstance(id: string): Promise<string>;
@@ -1075,8 +1078,6 @@ interface API {
   FixArchipelago(group: string, fixed: boolean, erase: boolean): Promise<void>;
   // The person has seen that the islet, erased by the policy, is gone.
   SeeWithdrawnIslet(id: string): Promise<void>;
-  SetDefaultIslet(id: string): Promise<void>;
-  SetPolicyDefaultIslet(id: string): Promise<void>;
   SetDeviceAccess(kind: 'usb' | 'camera' | 'microphone' | 'speakers', enabled: boolean): Promise<void>;
   SetEnvironmentRules(id: string, rules: DeviceRules): Promise<void>;
   // The sends of files between islets: the rule of the computer, that of an
@@ -1171,6 +1172,7 @@ interface API {
   Dismiss(): Promise<void>;
   // Tells the page the full interface shows, which the veils follow.
   ShowPanel(panel: Panel): Promise<void>;
+  ShowQuestion(open: boolean): Promise<void>;
   // Fits a compact view to the height of its content, within its limits.
   FitMini(device: Device, height: number): Promise<number>;
   // Tells that the page shows nothing, before the window hides.
@@ -1233,7 +1235,9 @@ export interface BarState {
   // badge opens that page (ARCHITECTURE.md 10.7).
   anomaly?: boolean;
   // How the waves of the bar and the veil show (Waves).
-  wavesStill?: boolean; wavesHidden?: boolean;
+  // A question darkens the full window, and the strip above it (Veil).
+  asking?: boolean;
+  wavesStill?: boolean; wavesHidden?: boolean; lightsHidden?: boolean;
   // The picture behind the waves of the veil, never the bar (backgroundPicture).
   backgroundPicture?: number;
   // Environment shown on each screen, by output; absent without one.

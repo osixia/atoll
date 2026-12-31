@@ -41,6 +41,9 @@ func SetImported(records []islets.Record) {
 func FromRecord(r islets.Record) Environment {
 	e := Environment{ID: r.ID, Name: r.Name, Color: DefaultColor, Icon: SystemIcon(r.System), Imported: true, Verified: r.Verified,
 		Backupable: r.Backups && !r.Ephemeral, Screens: r.Screens}
+	if r.Verified {
+		e.Publisher = r.Publisher
+	}
 	if r.Image != "" {
 		e.ImageName = r.ImageName
 		if e.ImageName == "" {

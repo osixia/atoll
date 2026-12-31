@@ -31,8 +31,8 @@ const space = (bytes: number) => bytes >= 1e9
 // and one decision at a time; each step in the rows of a group, as the list.
 // Its button never tells the age or the lack of a backup, and nothing warns
 // about it: the automatic backups at closing take care of it without a
-// question (ARCHITECTURE.md 11.2.5).
-export function BackupsDialog({state, busy, run, environment, compact = false, triggerClassName, triggerLabel = 'Sauvegardes', triggerVariant = 'ghost', hint, inline = false}: {state: State; busy: boolean; run: Run; environment: string; compact?: boolean; triggerClassName?: string; triggerLabel?: string; triggerVariant?: 'ghost' | 'outline' | 'default'; hint?: string; inline?: boolean}) {
+// question (ARCHITECTURE.md 11.2.5). save opens it on a new backup.
+export function BackupsDialog({state, busy, run, environment, compact = false, triggerClassName, triggerLabel = 'Sauvegardes', triggerVariant = 'ghost', hint, inline = false, save = false}: {state: State; busy: boolean; run: Run; environment: string; compact?: boolean; triggerClassName?: string; triggerLabel?: string; triggerVariant?: 'ghost' | 'outline' | 'default'; hint?: string; inline?: boolean; save?: boolean}) {
   const choices = state.environments.filter(e => e.backupable && e.state !== 'absent');
   const [open, setOpen] = useState(false);
   const [data, setData] = useState<BackupList | null>(null);
@@ -157,7 +157,7 @@ export function BackupsDialog({state, busy, run, environment, compact = false, t
   return <Dialog open={open} onOpenChange={value => {
     if (pending) return;
     setOpen(value);
-    if (value) { setStep({kind: 'list'}); setLabel(''); setFailure(''); setSuccess(''); }
+    if (value) { setStep({kind: save ? 'save' : 'list'}); setLabel(''); setFailure(''); setSuccess(''); }
   }}>
     <Hint label={compact ? hint ?? 'Sauvegardes' : undefined}>
     <DialogTrigger asChild><Button variant={triggerVariant} size={compact ? 'icon-sm' : 'sm'} className={triggerClassName} disabled={!current || locked}

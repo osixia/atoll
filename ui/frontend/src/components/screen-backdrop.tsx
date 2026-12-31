@@ -17,7 +17,7 @@ export function ScreenBackdrop({output, snapshot}: {output: string; snapshot: Ba
   // Locked or turning off, the colours of the person, as the veils.
   const pair = bar?.locked || bar?.leaving ? personPair(bar.person) : undefined;
   return <main className="relative h-dvh overflow-hidden bg-black">
-    {bar?.backgroundPicture ? <BackgroundPicture version={bar.backgroundPicture} shade=""/> : !bar?.wavesHidden && <PageLights color={page?.color} colors={pair} output={output} places={bar?.places}/>}
+    {bar?.backgroundPicture ? <BackgroundPicture version={bar.backgroundPicture} shade=""/> : !bar?.lightsHidden && <PageLights color={page?.color} colors={pair} output={output} places={bar?.places}/>}
     {!bar?.wavesHidden && <PageWaves color={page?.color || 'var(--primary)'} seed={page?.name || 'Osixia Atoll'} still={bar?.wavesStill}
       {...pair && {tint: `color-mix(in oklab, ${pair[0]}, ${pair[1]})`, strength: 1.7}}/>}
   </main>;

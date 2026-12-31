@@ -66,7 +66,7 @@ func LabelDevices(devices []Device) {
 		if d.Announced != "" && slices.ContainsFunc(devices, func(o Device) bool {
 			return o.ID != d.ID && o.Name == d.Name && (known(o) || !known(*d))
 		}) {
-			d.Label = d.Name + " (se présente comme : " + d.Announced + ")"
+			d.Label = d.Name + " (nom annoncé : " + d.Announced + ")"
 		}
 	}
 }

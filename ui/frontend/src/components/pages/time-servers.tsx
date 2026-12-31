@@ -4,6 +4,7 @@ import { api, type State, type USBFile } from '@/bridge';
 import { SettingsRow, SettingsSection } from '@/components/settings-group';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { OpenQuestion } from '@/lib/open-questions';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
@@ -32,6 +33,7 @@ export function TimeServersSection({state, busy, run}: Props) {
     </SettingsRow>
     <Dialog open={draft !== null && !locked} onOpenChange={open => {if (!open) setDraft(null);}}>
       <DialogContent>
+        <OpenQuestion/>
         <DialogHeader>
           <DialogTitle>Serveurs d’heure</DialogTitle>
           <DialogDescription>Ces serveurs donnent l’heure à cet ordinateur pour toutes les personnes qui l’utilisent. Indiquez un à quatre noms.</DialogDescription>

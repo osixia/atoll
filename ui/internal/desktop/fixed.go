@@ -133,9 +133,6 @@ func (p *API) FixPolicySetting(name string, imposed bool) error {
 			return nil
 		})
 	}
-	if name == "defaultIslet" {
-		return p.fixDefaultIslet(imposed)
-	}
 	if name == "screenOff" {
 		if p.app.Display == nil {
 			return errNoDisplay

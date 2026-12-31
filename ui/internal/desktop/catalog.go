@@ -21,6 +21,7 @@ import (
 	"github.com/osixia/atoll/contracts/policy"
 	"github.com/osixia/atoll/ui/internal/agentclient"
 	"github.com/osixia/atoll/ui/internal/catalogs"
+	"github.com/osixia/atoll/ui/internal/environments"
 	"github.com/osixia/atoll/ui/internal/fetch"
 	"github.com/osixia/atoll/ui/internal/islets"
 	"github.com/osixia/atoll/ui/internal/settings"
@@ -473,8 +474,16 @@ func catalogTags(c catalog.Catalog, id string, architectures ...string) []string
 // identifier. It follows tag, the version it names, latest when empty
 // (ARCHITECTURE.md 12.9, « Étiquettes »). Its progress goes out as
 // "islets:progress", the download first; a stop keeps what was downloaded,
-// for the next time.
-func (p *API) AddCatalogIslet(source, id, version, tag string) (string, error) {
+// for the next time. It goes to the archipelago group (placeAdded).
+func (p *API) AddCatalogIslet(source, id, version, tag, group string) (string, error) {
+	added, err := p.addCatalogIslet(source, id, version, tag)
+	if err == nil {
+		p.app.placeAdded(added, group)
+	}
+	return added, err
+}
+
+func (p *API) addCatalogIslet(source, id, version, tag string) (string, error) {
 	if p.app.Islets == nil || p.app.Catalogs == nil {
 		return "", errors.New("L’ajout d’un îlot n’est pas disponible ici.")
 	}
@@ -645,6 +654,18 @@ func (a *App) revokedIslet(r islets.Record) bool {
 		return true
 	}
 	return r.Publisher != "" && !slices.ContainsFunc(a.trustedCatalogs(), func(t agentclient.TrustedCatalog) bool { return t.Publisher == r.Publisher })
+}
+
+// namedEnvironments are the islets as the pages show them, the publisher of
+// each by its name.
+func (a *App) namedEnvironments() []environments.Status {
+	list := slices.Clone(a.Environments.Statuses())
+	for i := range list {
+		if list[i].Publisher != "" {
+			list[i].Publisher = a.publisherName(list[i].Publisher)
+		}
+	}
+	return list
 }
 
 // publisherName is the name of the catalog trusted of a publisher, as the

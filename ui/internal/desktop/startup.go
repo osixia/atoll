@@ -13,7 +13,7 @@ import (
 // restore opens at startup what the user left shown (ARCHITECTURE.md 10.2):
 // those environments with at least one of their screens still there, the
 // others staying closed. Open successive groups only when those already
-// opened permit cohabitation. Nothing open, the islet by default on every
+// opened permit cohabitation. Nothing open, the only islet on every
 // screen, else the full interface on its home page.
 func (a *App) restore(ctx context.Context) {
 	a.mu.Lock()
@@ -42,9 +42,8 @@ func (a *App) restore(ctx context.Context) {
 			opened = append(opened, id)
 		}
 	}
-	// Nothing open: the islet by default, on every screen, else the home
-	// page.
-	if len(opened) == 0 && a.openByDefault() {
+	// Nothing open: the only islet, on every screen, else the home page.
+	if len(opened) == 0 && a.openOnlyIslet() {
 		return
 	}
 	a.homeIfNothingShown(bar.Primary(screens))
@@ -77,6 +76,8 @@ func (a *App) rememberShown() {
 		log.Printf("environments: shown not saved: %v", err)
 	}
 }
+
+var errNoIslet = errors.New("Îlot inconnu.")
 
 var errImposed = errors.New("Ce réglage est fixé sur cet ordinateur.")
 

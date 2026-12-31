@@ -22,7 +22,7 @@ func TestParseStrict(t *testing.T) {
 			t.Errorf("%s: %v", data, err)
 		}
 	}
-	if _, err := Parse([]byte(`{"defaultIslet":{"value":"` + strings.Repeat("a", MaxSize) + `"}}`)); err == nil {
+	if _, err := Parse([]byte(`{"publicPlace":{"value":"` + strings.Repeat("a", MaxSize) + `"}}`)); err == nil {
 		t.Error("oversized policy accepted")
 	}
 }

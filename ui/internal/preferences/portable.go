@@ -36,9 +36,6 @@ func Portable(raw []byte, ids map[string]string) ([]byte, bool, error) {
 	}
 	v.HomeOrder.Environments = order
 	v.Shown = nil // Import never opens copied guest sessions automatically.
-	next := ids[v.DefaultIslet]
-	omitted = omitted || v.DefaultIslet != "" && next == ""
-	v.DefaultIslet = next
 	data, err := json.Marshal(v)
 	return data, omitted, err
 }

@@ -1,51 +1,17 @@
 package desktop
 
 import (
-	"errors"
 	"log"
 	"slices"
 
-	"github.com/osixia/atoll/contracts/policy"
 	"github.com/osixia/atoll/ui/internal/bar"
 	"github.com/osixia/atoll/ui/internal/environments"
-	"github.com/osixia/atoll/ui/internal/preferences"
 )
 
-// The islet by default (defaultIslet) opens on every screen at the start
-// when nothing was left shown (ARCHITECTURE.md 10.2), never as a screen is
-// plugged in: a dock that comes back opened an islet the person had just
-// closed (19 novembre 2026). A screen plugged in while a single islet is
-// shown takes it, as far as it may show on several.
-
-// defaultIslet is the islet by default that applies, empty for none: the
-// policy's when it imposes it, else the person's once she chose, else the
-// one the policy proposes. One of the policy this computer lacks is none.
-func (a *App) defaultIslet() string {
-	p := a.policy()
-	given := p.DefaultIslet
-	if !policy.Imposed(given, p.Imposed) && a.Preferences.Chosen(preferences.ChosenDefaultIslet) {
-		if id := a.Preferences.DefaultIslet(); id != "" {
-			if _, ok := environments.Find(id); ok {
-				return id
-			}
-		}
-		return ""
-	}
-	if given == nil {
-		return ""
-	}
-	return a.islet(given.Value)
-}
-
-// islet is the islet ref names here, empty for none.
-func (a *App) islet(ref policy.IsletRef) string {
-	for _, e := range environments.List() {
-		if a.isletKey(e.ID) == ref.Named() {
-			return e.ID
-		}
-	}
-	return ""
-}
+// At the start, nothing left shown, the only islet opens on every screen
+// (ARCHITECTURE.md 10.2), never as a screen is plugged in: a dock that comes
+// back opened an islet the person had just closed. A screen plugged in while
+// a single islet is shown takes it, as far as it may show on several.
 
 // everyScreen are the screens id may show on: all of them, the primary
 // first, as many as it may.
@@ -60,19 +26,29 @@ func (a *App) everyScreen(id string) []string {
 	return names
 }
 
-// openByDefault opens the islet by default on every screen when nothing is
-// shown anywhere, at the start; it tells whether it did.
-func (a *App) openByDefault() bool {
-	id := a.defaultIslet()
+// onlyIslet is the islet that opens at the start without having been left
+// shown: the only one, when none was; empty otherwise. Left shown on a
+// screen that is no longer there, it stays closed and keeps its screens.
+func onlyIslet(islets []environments.Environment, shown []string) string {
+	if len(islets) != 1 || slices.Contains(shown, islets[0].ID) {
+		return ""
+	}
+	return islets[0].ID
+}
+
+// openOnlyIslet opens the only islet of the person on every screen when
+// nothing was left shown, at the start; it tells whether it did.
+func (a *App) openOnlyIslet() bool {
+	id := onlyIslet(environments.List(), a.Preferences.Shown())
 	if id == "" || len(a.shownIDs()) > 0 {
 		return false
 	}
 	if err := a.setScreens(map[string][]string{id: a.everyScreen(id)}); err != nil {
-		log.Printf("environments: islet by default %s: %v", id, err)
+		log.Printf("environments: only islet %s: %v", id, err)
 		return false
 	}
 	if err := a.useEnvironment(id); err != nil {
-		log.Printf("environments: islet by default %s: %v", id, err)
+		log.Printf("environments: only islet %s: %v", id, err)
 		return false
 	}
 	return true
@@ -102,78 +78,6 @@ func (a *App) screensAdded(added []string) {
 	if err := a.applyScreens(screens, map[string][]string{id: next}); err != nil {
 		log.Printf("environments: %s on the screens plugged in: %v", id, err)
 	}
-}
-
-var errNoIslet = errors.New("Îlot inconnu.")
-
-// SetDefaultIslet chooses the islet by default of the person, empty for
-// none, unless the policy imposes its own.
-func (p *API) SetDefaultIslet(id string) error {
-	if id != "" {
-		if _, ok := environments.Find(id); !ok {
-			return errNoIslet
-		}
-	}
-	if pol := p.app.policy(); policy.Imposed(pol.DefaultIslet, pol.Imposed) {
-		return errImposed
-	}
-	err := p.app.Preferences.SetDefaultIslet(id)
-	p.app.publishAll()
-	return err
-}
-
-// refOf names the islet id in the policy, nil for none; an islet made on
-// this computer, that no other would find, may not be named.
-func (a *App) refOf(id string) (*policy.IsletRef, error) {
-	if id == "" {
-		return nil, nil
-	}
-	if _, ok := environments.Find(id); !ok {
-		return nil, errNoIslet
-	}
-	n := a.isletKey(id)
-	if n.Key == "" {
-		return nil, errors.New("Cet îlot a été fait sur cet ordinateur, sans image qu’un autre ordinateur pourrait retrouver : il ne peut pas être l’îlot par défaut de la politique.")
-	}
-	return &policy.IsletRef{Key: n.Key, Image: n.Image}, nil
-}
-
-// SetPolicyDefaultIslet, in the administrator mode, gives the islet id
-// as the one by default of this computer and of its policy, imposed if it
-// was, else the default of the person; empty, none.
-func (p *API) SetPolicyDefaultIslet(id string) error {
-	ref, err := p.app.refOf(id)
-	if err != nil {
-		return err
-	}
-	if err := p.app.editPolicy(func(c *policy.Policy) error {
-		imposed := c.DefaultIslet != nil && c.DefaultIslet.Imposed
-		c.DefaultIslet = nil
-		if ref != nil {
-			c.DefaultIslet = &policy.Setting[policy.IsletRef]{Value: *ref, Imposed: imposed}
-		}
-		return nil
-	}); err != nil {
-		return err
-	}
-	// Here too, as the administrator sets it.
-	return p.app.Preferences.SetDefaultIslet(id)
-}
-
-// fixDefaultIslet imposes the islet by default as it is now, or proposes it
-// only; none, the policy gives none.
-func (p *API) fixDefaultIslet(imposed bool) error {
-	ref, err := p.app.refOf(p.app.defaultIslet())
-	if err != nil {
-		return err
-	}
-	return p.app.editPolicy(func(c *policy.Policy) error {
-		c.DefaultIslet = nil
-		if ref != nil {
-			c.DefaultIslet = &policy.Setting[policy.IsletRef]{Value: *ref, Imposed: imposed}
-		}
-		return nil
-	})
 }
 
 // The screens chosen for an islet are kept by the screen itself (its key,

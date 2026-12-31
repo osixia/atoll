@@ -570,12 +570,13 @@ func (p *API) SetHomeCards(cards string) error {
 	return err
 }
 
-// SetWaves sets how the waves behind the interface show, everywhere: the
+// SetWaves sets how the waves behind the interface, and their lights, show, everywhere: the
 // pages, the bars and veils, the background of the screens and
 // the creation tool, at its next opening.
-func (p *API) SetWaves(still, hidden bool) error {
+func (p *API) SetWaves(still, hidden, lightsHidden bool) error {
 	now, pol := p.app.Waves(), p.app.policy()
-	if now.Still != still && policy.Imposed(pol.WavesStill, pol.Imposed) || now.Hidden != hidden && policy.Imposed(pol.WavesHidden, pol.Imposed) {
+	if now.Still != still && policy.Imposed(pol.WavesStill, pol.Imposed) || now.Hidden != hidden && policy.Imposed(pol.WavesHidden, pol.Imposed) ||
+		now.LightsHidden != lightsHidden && policy.Imposed(pol.LightsHidden, pol.Imposed) {
 		return errImposed
 	}
 	// Chosen against what shows, the proposal of the policy included.
@@ -585,7 +586,10 @@ func (p *API) SetWaves(still, hidden bool) error {
 	if now.Hidden != hidden {
 		_ = p.app.Preferences.MarkChosen(preferences.ChosenWavesHidden)
 	}
-	err := p.app.Preferences.SetWaves(preferences.Waves{Still: still, Hidden: hidden})
+	if now.LightsHidden != lightsHidden {
+		_ = p.app.Preferences.MarkChosen(preferences.ChosenLightsHidden)
+	}
+	err := p.app.Preferences.SetWaves(preferences.Waves{Still: still, Hidden: hidden, LightsHidden: lightsHidden})
 	p.app.publishAll()
 	return err
 }
@@ -623,6 +627,19 @@ func (p *API) ShowPanel(panel string) error {
 	}
 	p.app.showPanel(panel)
 	return nil
+}
+
+// ShowQuestion tells whether a question is open over the full interface, which
+// it darkens, for the veil to darken the strip above it too.
+func (p *API) ShowQuestion(open bool) {
+	a := p.app
+	a.mu.Lock()
+	changed := a.questionOpen != open
+	a.questionOpen = open
+	a.mu.Unlock()
+	if changed {
+		a.publishAll()
+	}
 }
 
 // FitMini fits a compact view to the height of its content, within its
@@ -726,7 +743,7 @@ func isletPanel(panel string) bool {
 const settingsSuffix = "/settings"
 
 // knownPanel tells whether the full interface has a page of that name: a
-// page of its own, that of an islet, or the settings of an islet.
+// page of its own, that of an islet, or a tab of it.
 func knownPanel(panel string) bool {
 	if islet := panelIsletID(panel); islet != panel {
 		_, known := environments.Find(islet)
@@ -737,7 +754,7 @@ func knownPanel(panel string) bool {
 
 // panelIsletID is shared by page validation and the veil's colour lookup.
 func panelIsletID(panel string) string {
-	for _, suffix := range []string{settingsSuffix, "/resources"} {
+	for _, suffix := range []string{settingsSuffix, "/backups", "/resources"} {
 		if islet, ok := strings.CutSuffix(panel, suffix); ok {
 			return islet
 		}

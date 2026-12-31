@@ -75,9 +75,13 @@ function VeilContent({output, snapshot, shown}: {output: string; snapshot: BarSn
   // this strip lines up with ScreenBackdrop below, without restarting waves.
   const backdrop = <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-black"
     style={bare ? {clipPath: 'inset(0 0 calc(100% - 28px) 0)'} : undefined}>
-    {bar?.backgroundPicture ? <BackgroundPicture version={bar.backgroundPicture} shade=""/> : !bar?.wavesHidden && <PageLights color={bare && !bar?.osixiaAtoll ? undefined : page?.color} colors={pair} output={output} places={bar?.places}/>}
+    {bar?.backgroundPicture ? <BackgroundPicture version={bar.backgroundPicture} shade=""/> : !bar?.lightsHidden && <PageLights color={bare && !bar?.osixiaAtoll ? undefined : page?.color} colors={pair} output={output} places={bar?.places}/>}
   </div>;
-  if (snapshot.connected && snapshot.state.osixiaAtoll === output) return <main className="relative h-dvh">{backdrop}{waves}</main>;
+  if (snapshot.connected && snapshot.state.osixiaAtoll === output) return <main className="relative h-dvh">
+    {backdrop}{waves}
+    {/* The strip above the window, darkened with it by a question, as its overlay. */}
+    <div aria-hidden="true" data-asking={bar?.asking || undefined} className={cn('pointer-events-none absolute inset-x-0 top-0 h-[28px] bg-black/50 transition-opacity duration-150 motion-reduce:transition-none', !bar?.asking && 'opacity-0')}/>
+  </main>;
   const mark = snapshot.connected ? snapshot.state.identify?.find(m => m.output === output) : undefined;
   if (mark) return <main className="relative h-dvh">{backdrop}{waves}<ScreenNumber number={mark.number} label={mark.label || output}/></main>;
   return <main className="relative flex h-dvh items-center justify-center p-8">

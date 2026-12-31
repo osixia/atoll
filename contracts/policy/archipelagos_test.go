@@ -37,14 +37,3 @@ func TestArchipelagoOf(t *testing.T) {
 		t.Fatal("identifiers")
 	}
 }
-
-// The islet by default: in the person's policy, named as the others.
-func TestDefaultIslet(t *testing.T) {
-	p, err := Parse([]byte(`{"defaultIslet":{"value":{"key":"travail","image":"osixia/debian"},"imposed":true}}`))
-	if err != nil || p.DefaultIslet == nil || !p.DefaultIslet.Imposed || p.DefaultIslet.Value.Named() != (Named{Key: "travail", Image: "osixia/debian"}) {
-		t.Fatalf("read: %+v %v", p.DefaultIslet, err)
-	}
-	if _, err := Parse([]byte(`{"defaultIslet":{"value":{"key":""}}}`)); err == nil {
-		t.Fatal("an islet without name accepted")
-	}
-}

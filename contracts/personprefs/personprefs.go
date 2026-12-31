@@ -25,13 +25,13 @@ var Fields = map[string][]string{
 	"batteryPercentage": {"batteryPercentage"},
 	"wavesHidden":       {"wavesHidden"},
 	"wavesStill":        {"wavesStill"},
+	"lightsHidden":      {"lightsHidden"},
 	"homeCards":         {"homeCards"},
 	"askDevices":        {"askDevices"},
 	"screenReader":      {"screenReader"},
 	"screenReaderSpeed": {"voiceSpeed"},
 	"highContrast":      {"highContrast"},
 	"startupSound":      {"startupSoundOff"},
-	"defaultIslet":      {"defaultIslet"},
 	// Both parts are in one choice for each islet, which goes whole when
 	// either is locked: the MDM locks for the whole computer, so the
 	// choices of every islet go.

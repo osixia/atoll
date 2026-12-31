@@ -44,9 +44,11 @@ type values struct {
 	AskDevices bool `json:"askDevices,omitempty"`
 	// Airplane is the airplane mode (airplane.go).
 	Airplane Airplane `json:"airplane"`
-	// WavesStill and WavesHidden tell how the waves show (Waves).
-	WavesStill  bool `json:"wavesStill,omitempty"`
-	WavesHidden bool `json:"wavesHidden,omitempty"`
+	// WavesStill, WavesHidden and LightsHidden tell how the waves and the
+	// lights behind them show (Waves).
+	WavesStill   bool `json:"wavesStill,omitempty"`
+	WavesHidden  bool `json:"wavesHidden,omitempty"`
+	LightsHidden bool `json:"lightsHidden,omitempty"`
 	// Background is the version of the picture behind the waves (Background).
 	Background int64 `json:"background,omitempty"`
 	// HomeCards is the look of the cards of the home page (HomeCards).
@@ -120,9 +122,6 @@ type values struct {
 	// Shown lists the environments the user last left shown, by identifier,
 	// which open again at startup (ARCHITECTURE.md 10.2).
 	Shown []string `json:"shown,omitempty"`
-	// DefaultIslet is the islet by default the person chose, by identifier,
-	// empty for none (desktop screens_auto.go).
-	DefaultIslet string `json:"defaultIslet,omitempty"`
 	// DeviceLast gives, by the identity a device declares ("usb:…",
 	// "bluetooth:…"), the islet it last served, by identifier, never by its
 	// name, which changes: it goes back there when it comes back, after a
@@ -171,7 +170,7 @@ func Load(path string) *Store {
 		s.values.BatteryPercentage = v.BatteryPercentage
 		s.values.AskDevices = v.AskDevices
 		s.values.Airplane = v.Airplane
-		s.values.WavesStill, s.values.WavesHidden = v.WavesStill, v.WavesHidden
+		s.values.WavesStill, s.values.WavesHidden, s.values.LightsHidden = v.WavesStill, v.WavesHidden, v.LightsHidden
 		if v.HomeCards == CardsAtoll || v.HomeCards == CardsSober {
 			s.values.HomeCards = v.HomeCards
 		}
@@ -322,9 +321,6 @@ func Load(path string) *Store {
 		}
 		if key := v.PrimaryScreen; len(key) <= 256 {
 			s.values.PrimaryScreen = key
-		}
-		if id := v.DefaultIslet; len(id) <= 64 {
-			s.values.DefaultIslet = id
 		}
 		for _, id := range v.Shown {
 			if id != "" && len(id) <= 64 && !slices.Contains(s.values.Shown, id) && len(s.values.Shown) < 16 {
@@ -1029,27 +1025,4 @@ func (s *Store) GroupReleaseChosen(group string) (string, bool) {
 	defer s.mu.Unlock()
 	r, ok := s.values.GroupReleases[group]
 	return r, ok
-}
-
-// DefaultIslet is the islet by default the person chose, empty for none.
-func (s *Store) DefaultIslet() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.values.DefaultIslet
-}
-
-// SetDefaultIslet saves the islet by default, empty for none, the person's
-// choice.
-func (s *Store) SetDefaultIslet(id string) error {
-	if len(id) > 64 {
-		return errors.New("Îlot inconnu.")
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.values.DefaultIslet = id
-	s.choose(ChosenDefaultIslet)
-	if err := s.save(); err != nil {
-		return errors.New("L’îlot par défaut est choisi mais n’a pas pu être enregistré.")
-	}
-	return nil
 }

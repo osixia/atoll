@@ -390,9 +390,6 @@ type State struct {
 	// EnvironmentScreens gives the host screens of each environment, by
 	// identifier, its primary screen first; empty without bars.
 	EnvironmentScreens map[string][]string `json:"environmentScreens"`
-	// DefaultIslet is the islet by default of the policy here, empty for
-	// none (screens_auto.go).
-	DefaultIslet string `json:"defaultIslet"`
 	// EnvironmentAudio gives the sound of the host each environment gets, by
 	// identifier.
 	EnvironmentAudio map[string]preferences.Audio `json:"environmentAudio"`
@@ -563,6 +560,11 @@ type App struct {
 	// Bars serves the Osixia Atoll bars; they are drawn only under labwc.
 	Bars           *bar.Server
 	creationCancel context.CancelFunc
+	// questionOpen tells that a question is open over the full interface
+	// (ShowQuestion).
+	questionOpen bool
+	// creationGroup is the archipelago the creation tool was last opened from.
+	creationGroup string
 	// Environments drives the VMs and shows them on their screens.
 	Environments *environments.Manager
 	// Sound mutes on the host the sound the VMs may not have; nil without
@@ -2375,6 +2377,7 @@ func (a *App) barState() bar.State {
 		}
 	}
 	osixiaAtoll, page := "", bar.Environment{}
+	asking := a.questionOpen && a.visible && a.view == ViewFull
 	if a.visible && a.view != ViewMini {
 		osixiaAtoll = a.viewOutput()
 	}
@@ -2447,6 +2450,7 @@ func (a *App) barState() bar.State {
 		Person:            person,
 		OsixiaAtoll:       osixiaAtoll,
 		Page:              page,
+		Asking:            asking,
 		Shown:             shown,
 		Indicators:        indicators,
 		HighContrast:      a.highContrast(),
@@ -2468,6 +2472,7 @@ func (a *App) barState() bar.State {
 		Link:              link(snapshot),
 		WavesStill:        a.Waves().Still || a.powerSaving(),
 		WavesHidden:       a.Waves().Hidden,
+		LightsHidden:      a.Waves().LightsHidden,
 		BackgroundPicture: a.refreshBackground(),
 		SpaceAside:        personal.DoorClosed(),
 	}
@@ -2732,7 +2737,7 @@ func (a *App) snapshot() State {
 		Networks: d.Networks, SavedNetworks: d.SavedNetworks, NetworkError: d.NetworkError, WiFiRadio: d.WiFiRadio,
 		Ethernet: d.Ethernet, EthernetError: d.EthernetError, Power: a.power(),
 		Tunnels: d.Tunnels, Portal: portal, Internet: d.Internet, Devices: d.Devices, DevicesError: d.DevicesError, Bluetooth: d.Bluetooth, Pointer: a.Pointer.Current(), Keyboard: a.Keyboard.Current(), Display: a.Display.Current(), Lock: a.lockState(), Leaving: a.leavingNow(), Environment: environment, Output: output, Screens: screens, EnvironmentColors: environments.Colors(),
-		Environments: a.Environments.Statuses(), EnvironmentScreens: map[string][]string(chosen), DefaultIslet: a.defaultIslet(), EnvironmentAudio: sound, EnvironmentPeripherals: peripherals, EnvironmentNetwork: network, RequiredIslets: a.requiredIslets(), RequiredHere: a.requiredHere(), WithdrawnIslets: a.withdrawnIslets(), CopyRefused: a.copyRefused(), ResetRefused: a.resetRefused(), RemovalRefused: a.removalRefused(), IsletPolicies: a.isletPolicies(), IsletChangesRefused: a.policy().IsletChangesRefused(), IsletCopiesRefused: a.policy().IsletCopiesRefused(), IsletResetsRefused: a.policy().IsletResetsRefused(), IsletRemovalsRefused: a.policy().IsletRemovalsRefused(), EnvironmentMultiScreen: multiScreen, EnvironmentMaxScreens: maxScreens, EnvironmentGroups: groups, Groups: knownGroups, GroupReleases: releases, GroupNames: names, GroupPolicies: groupPolicies, GroupImposed: groupImposed, StationRules: a.stationRules(), DevicePolicy: a.devicePolicy(), Isolation: a.computer().IsolationNow(), BluetoothBeforeOpening: a.computer().BluetoothBeforeOpeningOn(), StartAccessibility: a.startAccessibilityNow(), OrganizationBackground: a.organizationBackground(), EnvironmentRules: rules, HardenedKinds: settings.HardenedKinds, EnvironmentBackground: background, EnvironmentVirtualization: virtualization, EnvironmentSecureBoot: secureBoot, IsletSecureBootRequired: a.isletSecureBootRequired(), IsletGraphics3D: a.isletGraphics3D(), Passthrough: a.passthrough(), RememberedDocks: rememberedDocks, DockSetting: dockSetting, RetainedInputs: a.retainedInputs(),
+		Environments: a.namedEnvironments(), EnvironmentScreens: map[string][]string(chosen), EnvironmentAudio: sound, EnvironmentPeripherals: peripherals, EnvironmentNetwork: network, RequiredIslets: a.requiredIslets(), RequiredHere: a.requiredHere(), WithdrawnIslets: a.withdrawnIslets(), CopyRefused: a.copyRefused(), ResetRefused: a.resetRefused(), RemovalRefused: a.removalRefused(), IsletPolicies: a.isletPolicies(), IsletChangesRefused: a.policy().IsletChangesRefused(), IsletCopiesRefused: a.policy().IsletCopiesRefused(), IsletResetsRefused: a.policy().IsletResetsRefused(), IsletRemovalsRefused: a.policy().IsletRemovalsRefused(), EnvironmentMultiScreen: multiScreen, EnvironmentMaxScreens: maxScreens, EnvironmentGroups: groups, Groups: knownGroups, GroupReleases: releases, GroupNames: names, GroupPolicies: groupPolicies, GroupImposed: groupImposed, StationRules: a.stationRules(), DevicePolicy: a.devicePolicy(), Isolation: a.computer().IsolationNow(), BluetoothBeforeOpening: a.computer().BluetoothBeforeOpeningOn(), StartAccessibility: a.startAccessibilityNow(), OrganizationBackground: a.organizationBackground(), EnvironmentRules: rules, HardenedKinds: settings.HardenedKinds, EnvironmentBackground: background, EnvironmentVirtualization: virtualization, EnvironmentSecureBoot: secureBoot, IsletSecureBootRequired: a.isletSecureBootRequired(), IsletGraphics3D: a.isletGraphics3D(), Passthrough: a.passthrough(), RememberedDocks: rememberedDocks, DockSetting: dockSetting, RetainedInputs: a.retainedInputs(),
 		CanLogout: a.canLogout(),
 		Transfer:  a.transferSettings(), HighContrast: a.highContrast(), ScreenReader: a.screenReader(), StartupSound: a.startupSound(), VoiceSpeed: a.readerSpeed(), AccessibilityImposed: a.accessibilityImposed(), UpdateRules: a.updateRules(), ComputerLimits: a.computer().Limits(), AdminCodeRequired: a.computer().AdminCodeRequiredOn(), PersonLimits: a.policy().Limits(), BatteryGuard: a.batteryNow(), BatteryRules: a.batteryRules(), CodeRules: a.codeRules(), StartOff: a.startOff(), MemoryReserve: a.memoryReserve(), BlockedModules: a.blockedModules(), HardwareOff: a.hardwareOff(), SecureJournal: a.secureJournal(), JournalKeyWaiting: a.journalKeyWaiting(), TimeServers: a.timeServers(), OwnAddresses: a.computer().LocalAddressesAllowed(), JournalRetention: a.journalRetention(), ComputerErase: a.computerErase(), IsletUpdates: a.isletUpdatesShown(), MicrophoneUsedBy: a.microphoneUsedBy(), KeyCopy: a.keyCopy(), SystemUpdate: a.systemUpdateShown(), Organization: a.organization(), OrganizationSees: a.organizationSees(), OrganizationLink: a.organizationLink(), OrganizationAssistance: a.organizationAssistance(), OrganizationEditable: a.organizationEditable(), PolicyCatalogs: a.policyCatalogs(), Admin: a.admin(), Vault: a.vault(), Persons: a.persons(), PersonsAddable: a.personsAddable(), AdminShown: a.adminShownNow(), Holdings: a.holdings(), Firmware: a.firmware(), ReducedProtection: reducedProtection(d.Devices, a.holdings()), UnsupportedLinux: a.unsupportedLinux(), Problem: a.problem(d), Returning: a.inputsReturning(), PublicName: a.publicName(), EnvironmentBackups: backupChoices, BackupsImposed: backupsImposed, LastBackups: a.lastBackups(), HomeOrder: a.homeOrder(), HomeOrderImposed: a.homeOrderImposed(),
 		Locked: a.mdmLocks(),

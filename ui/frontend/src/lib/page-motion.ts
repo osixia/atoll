@@ -1,4 +1,4 @@
-import { isIsletResourcesPanel, isIsletSettingsPanel, isletOfResources, isletOfSettings, type Panel } from '../bridge';
+import { isIsletBackupsPanel, isletOfBackups, isIsletResourcesPanel, isIsletSettingsPanel, isletOfResources, isletOfSettings, type Panel } from '../bridge';
 import { administrationPanels, advancedPanels, tabOf, tabs, trail } from '../navigation';
 
 // How the full window goes from a page to another, without changing size: the
@@ -25,13 +25,14 @@ const frames: Record<PageMotion, Keyframe> = {
 
 function still() { return matchMedia('(prefers-reduced-motion: reduce)').matches; }
 
-// The tabs of a page: the islet of its permissions or its resources, else
+// The tabs of a page: the islet of its permissions, its backups or its resources, else
 // the page itself, the overview of an islet among them. The islets that
 // come with Osixia Atoll (debian, internet…) are not islet-… panels:
 // isIsletPanel does not tell them.
 export function tabsOf(panel: Panel): string {
   if (advancedPanels.includes(panel) || administrationPanels.includes(panel)) return 'advanced';
   if (isIsletSettingsPanel(panel)) return isletOfSettings(panel);
+  if (isIsletBackupsPanel(panel)) return isletOfBackups(panel);
   if (isIsletResourcesPanel(panel)) return isletOfResources(panel);
   return panel;
 }

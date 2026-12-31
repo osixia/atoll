@@ -8,12 +8,12 @@ import (
 // The appearance, imposed or proposed: read, checked, not loosened by a
 // person.
 func TestAppearance(t *testing.T) {
-	p, err := Parse([]byte(`{"batteryPercentage":{"value":true},"wavesStill":{"value":true,"imposed":true},"wavesHidden":{"value":false},"homeCards":{"value":"sober"},
+	p, err := Parse([]byte(`{"batteryPercentage":{"value":true},"wavesStill":{"value":true,"imposed":true},"wavesHidden":{"value":false},"lightsHidden":{"value":true,"imposed":true},"homeCards":{"value":"sober"},
 		"islets":{"travail":{"image":"osixia/debian","color":{"value":"#1D4ED8","imposed":true},"icon":{"value":"briefcase"}}}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if Imposed(p.BatteryPercentage, p.Imposed) || !p.WavesStill.Value || Imposed(p.WavesHidden, p.Imposed) || p.HomeCards.Value != CardsSober {
+	if Imposed(p.BatteryPercentage, p.Imposed) || !p.WavesStill.Value || Imposed(p.WavesHidden, p.Imposed) || !p.LightsHidden.Value || !Imposed(p.LightsHidden, p.Imposed) || p.HomeCards.Value != CardsSober {
 		t.Fatalf("read %+v", p)
 	}
 	if i := p.IsletOf(work); !i.Color.Imposed || i.Icon.Imposed || i.Icon.Value != "briefcase" {

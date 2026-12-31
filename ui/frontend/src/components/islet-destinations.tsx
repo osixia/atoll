@@ -47,15 +47,15 @@ export const revealedIslet = 'opacity-0 transition-opacity group-hover/islet:opa
 
 // An islet in the rows of a settings group, as on its card of the home
 // page: its icon in a square of its colour, its name, where it is, then its
-// actions; dim greys an islet that cannot be chosen.
+// actions; the name and a line under it are as tall as the icon; dim greys an islet that cannot be chosen.
 export function IsletRow({islet, description, actions, dim = false}: {
   islet: Pick<EnvironmentStatus, 'id' | 'name' | 'color' | 'icon'>; description?: ReactNode; actions?: ReactNode; dim?: boolean;
 }) {
   return <Item variant="outline" size="sm" className={cn('group/islet flex-wrap', dim && 'opacity-60')} style={accent(islet.color)}>
-    <ItemMedia className="size-8 translate-y-0! rounded-lg" style={{backgroundColor: islet.color}}><EnvironmentIcon environment={{...islet, color: onColor(islet.color)}}/></ItemMedia>
-    <ItemContent className="min-w-0">
-      <ItemTitle className="max-w-full wrap-anywhere">{islet.name}</ItemTitle>
-      {description && <ItemDescription>{description}</ItemDescription>}
+    <ItemMedia className="size-10 translate-y-0! rounded-lg" style={{backgroundColor: islet.color}}><EnvironmentIcon environment={{...islet, color: onColor(islet.color)}}/></ItemMedia>
+    <ItemContent className="min-h-10 min-w-0 justify-center gap-0">
+      <ItemTitle className="max-w-full leading-5 wrap-anywhere">{islet.name}</ItemTitle>
+      {description && <ItemDescription className="leading-5">{description}</ItemDescription>}
     </ItemContent>
     {actions && <ItemActions className="shrink-0 flex-wrap justify-end gap-1">{actions}</ItemActions>}
   </Item>;

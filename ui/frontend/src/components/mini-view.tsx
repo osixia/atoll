@@ -28,7 +28,7 @@ export function MiniView({title, toggle, islet, actions, last, page, label, back
   // Named by its title, said by the screen reader as the focus enters it,
   // with the keys of the views the first times (viewHint).
   return <main className="flex h-dvh flex-col gap-3 p-4" aria-label={label} aria-labelledby={label ? undefined : titleId} data-reader-hint={viewHint}>
-    <header className="flex min-h-8 items-center gap-2 pr-3">
+    <header className="flex min-h-8 items-center gap-2">
       {back}
       {/* A title in words is cut when too long; a composed title, as in the
           Control centre, cuts its name itself. */}
@@ -49,11 +49,12 @@ export function MiniView({title, toggle, islet, actions, last, page, label, back
         {last}
       </div>
     </header>
-    {/* Wider than its content by 8 px on each side, the content in the same
-        place: what is moved left by its padding to line up, as a title that
+    {/* The same margin on both sides, the scrollbar in the right one, against
+        the edge of the window. Wider than its content by 8 px on the left:
+        what is moved left by its padding to line up, as a title that
         is a button, keeps its hover shape whole instead of being cut. */}
-    <ScrollArea className="-mx-2 min-h-0 flex-1">
-      <div className="grid gap-3 pr-5 pl-2">{children}</div>
+    <ScrollArea className="-mr-4 -ml-2 min-h-0 flex-1">
+      <div className="grid gap-3 pr-4 pl-2">{children}</div>
     </ScrollArea>
   </main>;
 }

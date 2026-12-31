@@ -5,6 +5,7 @@ import { helpWords } from '@/components/about';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { OpenQuestion } from '@/lib/open-questions';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
@@ -58,6 +59,7 @@ function AskDialog({onClose}: {onClose(): void}) {
   };
   return <Dialog open onOpenChange={open => { if (!open && !pending) onClose(); }}>
     <DialogContent className="max-h-[85dvh] overflow-y-auto">
+      <OpenQuestion/>
       <form className="grid gap-4" onSubmit={event => { event.preventDefault(); if (!pending) void send(); }}>
         <DialogHeader>
           <DialogTitle>Demander de l’aide</DialogTitle>

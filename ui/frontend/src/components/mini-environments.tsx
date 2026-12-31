@@ -89,7 +89,7 @@ export function MiniEnvironments({state, busy, run}: {state: State; busy: boolea
               {here && <span className={cn(buttonVariants({variant: 'ghost', size: 'sm'}), 'pointer-events-none')}><Check style={{color: e.color}} aria-hidden="true"/>Affiché ici</span>}
               {!here && <OpenButton environment={e} state={state} busy={locked(e.id)} otherScreens={false} className={cn(e.operation !== 'opening' && revealedIslet)}
                 opener={{open: () => choose(e), opening: e.operation === 'opening', elsewhere: []}}/>}
-              <span className={cn('inline-flex', revealedIslet)}><EnvironmentMenu environment={e} state={state} busy={locked(e.id)} run={run} openEverywhere={() => choose(e, true)} startupItem={false}/></span>
+              <span className={cn('inline-flex', revealedIslet)}><EnvironmentMenu environment={e} state={state} busy={locked(e.id)} run={run} openEverywhere={() => choose(e, true)}/></span>
             </>}/>;
         })}
       </SettingsGroup>

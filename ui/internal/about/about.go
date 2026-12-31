@@ -34,8 +34,9 @@ type Tool struct {
 	Version string `json:"version"`
 }
 
-// maxTools bounds the packages of an image the agent may report.
-const maxTools = 64
+// maxTools bounds the packages of an image the agent may report, as
+// osixia-atoll-agent bounds them itself (sysvm.ReadVersions).
+const maxTools = 512
 
 type Report struct {
 	CheckedAt  int64       `json:"checkedAt"`
@@ -98,7 +99,7 @@ func (c Collector) Collect(parent context.Context) Report {
 		}
 		seen := map[string]bool{}
 		for _, value := range values {
-			if value == nil || seen[value.Id] || !validVersion(value.Version) || !validFingerprint(value.Fingerprint) || !validTools(value.Tools) {
+			if value == nil || seen[value.Id] || !validVersion(value.Version) || !validFingerprint(value.Fingerprint) {
 				return
 			}
 			switch value.Id {
@@ -114,6 +115,11 @@ func (c Collector) Collect(parent context.Context) Report {
 					components[i].State = diagnosticState(value.State)
 					components[i].Version = value.Version
 					components[i].Fingerprint = value.Fingerprint
+					// Packages that do not read are left out alone: they
+					// must not hide the state of the computer.
+					if !validTools(value.Tools) {
+						continue
+					}
 					for _, t := range value.Tools {
 						components[i].Tools = append(components[i].Tools, Tool{t.Name, t.Version})
 					}

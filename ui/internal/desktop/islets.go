@@ -290,10 +290,27 @@ func (p *API) PreviewIslet(f IsletFile) (IsletPreview, error) {
 	return preview, nil
 }
 
-// AddIslet adds the islet of a file and returns its identifier; its progress
-// goes out as the event "islets:progress". A stop leaves nothing.
-func (p *API) AddIslet(f IsletFile) (string, error) {
-	return p.addIslet(context.Background(), f, func(progress islets.Progress) { p.app.emit("islets:progress", progress) })
+// AddIslet adds the islet of a file to the archipelago group (placeAdded) and
+// returns its identifier; its progress goes out as the event
+// "islets:progress". A stop leaves nothing.
+func (p *API) AddIslet(f IsletFile, group string) (string, error) {
+	id, err := p.addIslet(context.Background(), f, func(progress islets.Progress) { p.app.emit("islets:progress", progress) })
+	if err == nil {
+		p.app.placeAdded(id, group)
+	}
+	return id, err
+}
+
+// placeAdded puts the islet id, just added, in the archipelago group its
+// addition was asked from. Empty, gone meanwhile or refused by the policy, the
+// islet stays where it is, in the first one: its addition succeeded.
+func (a *App) placeAdded(id, group string) {
+	if id == "" || group == "" || a.environmentGroup(id) == group || !slices.Contains(a.knownGroups(), group) {
+		return
+	}
+	if err := a.setEnvironmentGroup(id, group); err != nil {
+		log.Printf("islets: place %s: %v", id, err)
+	}
 }
 
 func (p *API) addIslet(parent context.Context, f IsletFile, report func(islets.Progress)) (_ string, err error) {

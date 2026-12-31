@@ -38,7 +38,7 @@ function PreviewTile({state, look}: {state: State; look: HomeCards}) {
   return <div inert aria-hidden="true" className="pointer-events-none relative h-[91px] w-[165px] shrink-0 max-sm:hidden">
     <div className="absolute top-0 left-0 isolate flex h-[165px] w-[300px] origin-top-left scale-[0.55] flex-col justify-between overflow-hidden rounded-3xl border-[1.5px] px-5 pt-5 pb-4"
       style={cardSurface(look, sample.color, true)}>
-      <CardDecor look={look} color={sample.color} phase={0} sky="day" still={state.wavesSaving || state.waves?.still || state.waves?.hidden}/>
+      <CardDecor look={look} color={sample.color} phase={0} sky="day" still={state.wavesSaving}/>
       {look === 'sober' && <CardIcon environment={sample}/>}
       <div className="relative z-10 flex min-w-0 items-start gap-3">
         {look !== 'sober' && <IsletTile environment={sample}/>}

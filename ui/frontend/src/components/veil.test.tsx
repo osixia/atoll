@@ -8,7 +8,7 @@ import { Veil } from './veil';
 import { ScreenBackdrop } from './screen-backdrop';
 
 function snapshot(state: Partial<BarState>): BarSnapshot {
-  return {connected: true, state: {wavesHidden: true, ...state} as BarState};
+  return {connected: true, state: {wavesHidden: true, lightsHidden: true, ...state} as BarState};
 }
 
 const fade = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 200)); });
@@ -46,5 +46,16 @@ test('a covered backdrop releases its picture until the screen is free again', (
     assert.equal(page.container.childElementCount, 0);
     page.rerender(backdrop(free));
     assert.ok(page.container.querySelector('[style*="background.jpg"]'));
+  } finally { page.unmount(); }
+});
+
+test('a question darkens the strip above the full window, on its screen only', async () => {
+  const page = render(<Veil output="screen" snapshot={snapshot({osixiaAtoll: 'screen', asking: true})}/>);
+  try {
+    assert.ok(page.container.querySelector('[data-asking]'));
+    page.rerender(<Veil output="screen" snapshot={snapshot({osixiaAtoll: 'screen'})}/>);
+    assert.equal(page.container.querySelector('[data-asking]'), null);
+    page.rerender(<Veil output="screen" snapshot={snapshot({osixiaAtoll: 'other', asking: true})}/>);
+    assert.equal(page.container.querySelector('[data-asking]'), null);
   } finally { page.unmount(); }
 });

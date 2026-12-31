@@ -12,12 +12,12 @@ const (
 	ChosenBatteryPercentage = "batteryPercentage"
 	ChosenWavesHidden       = "wavesHidden"
 	ChosenWavesStill        = "wavesStill"
+	ChosenLightsHidden      = "lightsHidden"
 	ChosenHomeCards         = "homeCards"
 	ChosenBackground        = "background"
 	ChosenVoiceEnhancement  = "voiceEnhancement"
 	ChosenReducedUSBAudio   = "reducedUsbAudio"
 	ChosenScreenOff         = "screenOff"
-	ChosenDefaultIslet      = "defaultIslet"
 	ChosenAskDevices        = "askDevices"
 	// The accessibility (desktop accessibility.go), kept in the preferences.
 	ChosenScreenReader = "screenReader"
@@ -33,7 +33,7 @@ var InputKeys = []string{
 	"touchpadTapToClick", "touchpadDisableWhileTyping", "touchpadDisableWithMouse",
 }
 
-var appearanceKeys = append([]string{ChosenBatteryPercentage, ChosenWavesHidden, ChosenWavesStill, ChosenHomeCards, ChosenBackground, ChosenVoiceEnhancement, ChosenReducedUSBAudio, ChosenScreenOff, ChosenDefaultIslet, ChosenAskDevices, ChosenScreenReader, ChosenVoiceSpeed, ChosenHighContrast, ChosenStartupSound}, InputKeys...)
+var appearanceKeys = append([]string{ChosenBatteryPercentage, ChosenWavesHidden, ChosenWavesStill, ChosenLightsHidden, ChosenHomeCards, ChosenBackground, ChosenVoiceEnhancement, ChosenReducedUSBAudio, ChosenScreenOff, ChosenAskDevices, ChosenScreenReader, ChosenVoiceSpeed, ChosenHighContrast, ChosenStartupSound}, InputKeys...)
 
 // Chosen tells whether the person chose the setting key herself.
 func (s *Store) Chosen(key string) bool {

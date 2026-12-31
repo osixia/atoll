@@ -122,17 +122,18 @@ func Open(dir string) (*Store, error) {
 	return s, nil
 }
 
-// movedToComputer are the settings a policy of a person gave before they
+// leftPolicy are the settings a policy of a person no longer gives. Most
 // went to the configurations of the computer and of its organisation
 // (ARCHITECTURE.md 8.1): read
 // from a policy written before, they are left out, said, rather than refuse
 // the start; the administrator gives them again to the computer. The
 // catalogs added and removed went to the space of the person
-// (ARCHITECTURE.md 12.9): to add, or remove, again.
-var movedToComputer = []string{"publicName", "isolation", "updateDownloadDeferral", "updateInstallDeferral", "updateMaxAge", "organization", "revokedKeys", "background", "catalogs", "catalogsRemoved"}
+// (ARCHITECTURE.md 12.9): to add, or remove, again. The islet by
+// default is no more.
+var leftPolicy = []string{"publicName", "isolation", "updateDownloadDeferral", "updateInstallDeferral", "updateMaxAge", "organization", "revokedKeys", "background", "catalogs", "catalogsRemoved", "defaultIslet"}
 
 // loadPerson reads the policy of a person strictly, but for the settings
-// moved to the computer.
+// that left it.
 func loadPerson(path string) (policy.Policy, error) {
 	p, err := policy.Load(path)
 	if err == nil {
@@ -144,7 +145,7 @@ func loadPerson(path string) (policy.Policy, error) {
 		return policy.Policy{}, err
 	}
 	var dropped []string
-	for _, key := range movedToComputer {
+	for _, key := range leftPolicy {
 		if _, ok := fields[key]; ok {
 			delete(fields, key)
 			dropped = append(dropped, key)
@@ -159,7 +160,7 @@ func loadPerson(path string) (policy.Policy, error) {
 	}
 	p, err = policy.Parse(data)
 	if err == nil {
-		log.Printf("policy: %s: settings that left the policy left out, to give again: %v", filepath.Base(path), dropped)
+		log.Printf("policy: %s: settings that left the policy left out: %v", filepath.Base(path), dropped)
 	}
 	return p, err
 }

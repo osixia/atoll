@@ -14,6 +14,7 @@ import { administrationShown } from '@/lib/admin';
 import { SettingsRow, SettingsSection } from '@/components/settings-group';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { OpenQuestion } from '@/lib/open-questions';
 import { Spinner } from '@/components/ui/spinner';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
@@ -257,6 +258,7 @@ export function KeyRequiredPrompt({state, busy, run}: {state: State; busy: boole
   if (registering) return <ChangeSecret state={state} busy={busy} run={run} minSecret={vault.minSecret ?? 0} keyOffered hasKey={false} keyRequired minKeyCode={vault.minKeyCode ?? 0} startOpen hideTrigger onClosed={() => setRegistering(false)}/>;
   return <Dialog open onOpenChange={next => { if (!next) postpone(); }}>
     <DialogContent>
+      <OpenQuestion/>
       <DialogHeader>
         <DialogTitle>Enregistrez votre clé de sécurité</DialogTitle>
         <DialogDescription>Une clé de sécurité est exigée {vault.keyRequiredBy || setBy(state, 'securityKey')} à la place de votre code de déverrouillage. Après son enregistrement, gardez-la à portée de main pour chaque démarrage.</DialogDescription>
@@ -464,6 +466,7 @@ function TrialDialog({holding: h, busy, run}: {holding: Holding; busy: boolean; 
   const keep = useRef<HTMLButtonElement>(null);
   return <Dialog open onOpenChange={open => { if (!open) void run(() => api().RevertHolder(h.function)); }}>
     <DialogContent onOpenAutoFocus={e => { e.preventDefault(); keep.current?.focus(); }}>
+      <OpenQuestion/>
       <DialogHeader>
         <DialogTitle>Tout fonctionne ?</DialogTitle>
         <DialogDescription>
@@ -512,6 +515,7 @@ function CutDialog({cut: {devices, microphone, copy}, islets, onCancel, onGo}: {
   const back = 'Ils quittent leur îlot pendant le changement, puis y reviennent d’eux-mêmes. Enregistrez d’abord ce que vous faites avec eux.';
   return <Dialog open onOpenChange={open => { if (!open) onCancel(); }}>
     <DialogContent>
+      <OpenQuestion/>
       <DialogHeader>
         <DialogTitle>{devices.length > 0 && !others ? 'Débrancher ces périphériques un instant ?' : 'Faire ce changement maintenant ?'}</DialogTitle>
         <DialogDescription>{others ? 'Il interrompt ce qui est en cours.' : devices.length > 0 ? back : 'Plus rien ne sera interrompu.'}</DialogDescription>
@@ -626,6 +630,7 @@ export function ChangeSecret({state, busy, run, minSecret, keyOffered, hasKey, k
     </div>
     <Dialog open={open} onOpenChange={next => { if (!working && !next) close(); }}>
       <DialogContent>
+        <OpenQuestion/>
         <form className="grid gap-4" onSubmit={event => { event.preventDefault(); void submit(); }}>
           <DialogHeader>
             <DialogTitle>{ticket ? 'Choisir le nouvel accès' : 'Vérifier votre accès actuel'}</DialogTitle>

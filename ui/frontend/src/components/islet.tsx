@@ -28,6 +28,9 @@ const rows = [
   {d: wavelet(50, 111, 10, 3), opacity: 1, seconds: 2, delay: -1.6},
 ];
 
+// The sea under the islet, one swell to the bottom right corner of the card.
+const sea = 'M-78 122C-15 119 -22 91 40 95S126 89 180 94V122Z';
+
 // The birds of a passing flock, wings in V, at their places in the flock.
 const birds = [{x: 0, y: 0, scale: 1}, {x: 11, y: 5, scale: 0.8}, {x: 20, y: -2, scale: 0.7}];
 
@@ -186,7 +189,7 @@ export function Islet({color, phase, sky, still, place = 'right-2 bottom-2'}: {c
     <svg className="svg-unzoomed relative size-full origin-bottom-right scale-70" focusable="false" viewBox="0 0 160 120" overflow="visible">
       <g fill="currentColor" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
         <SkyOf clip={clip}/>
-        <path stroke="none" fillOpacity=".18" d="M-78 122C-15 119 -22 91 40 95S126 89 180 94V122Z"/>
+        <path stroke="none" fillOpacity=".18" d={sea}/>
         <g fill="none">{waves(0, 1)}</g>
         <path fillOpacity="0.4" d="M44 99c6-10 21-15 38-15s32 5 38 15"/>
         <g className="islet-palm"><g className="islet-boing">
@@ -200,6 +203,16 @@ export function Islet({color, phase, sky, still, place = 'right-2 bottom-2'}: {c
         </g></g>
         <g fill="none"><g className="islet-splash">{waves(1, 3)}</g></g>
       </g>
+    </svg>
+  </div>;
+}
+
+// The sea alone, where Islet has it, without islet nor wavelets, still: on the
+// card that adds an islet.
+export function IsletSea({color}: {color: string}) {
+  return <div aria-hidden="true" className="pointer-events-none absolute right-2 bottom-0 z-0 h-30 w-40 opacity-50 select-none dark:opacity-65" style={{color}}>
+    <svg className="svg-unzoomed size-full origin-bottom-right scale-70" focusable="false" viewBox="0 0 160 120" overflow="visible">
+      <path fill="currentColor" fillOpacity=".18" d={sea}/>
     </svg>
   </div>;
 }

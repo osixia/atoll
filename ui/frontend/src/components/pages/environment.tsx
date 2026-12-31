@@ -1,15 +1,13 @@
-import { Bluetooth, Cable, Camera, Copy, CopyPlus, ClipboardCopy, ClockArrowDown, FileUp, Check, ChevronRight, History, EthernetPort, Mic, Monitor, Network, Palette, Printer, RotateCcw, Settings, Star, Usb, Volume2, Wifi, X, Cpu, ChartColumn, RefreshCw, Trash2, TriangleAlert, UserCog, type LucideIcon } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { api, isletSettings, type DeviceRules, type Panel, type ScreenMark, type State } from '@/bridge';
+import { BadgeCheck, Bluetooth, Cable, Camera, Copy, CopyPlus, ClipboardCopy, FileUp, Check, ChevronRight, History, EthernetPort, Mic, Monitor, Network, Printer, RotateCcw, Settings, Star, Usb, Volume2, Wifi, X, Cpu, ChartColumn, RefreshCw, Trash2, TriangleAlert, UserCog, type LucideIcon } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { api, isletBackups, isletSettings, type BackupList, type BackupPoint, type DeviceRules, type EnvironmentStatus, type Panel, type ScreenMark, type State } from '@/bridge';
 import { DeviceLists, KindChecks, rulesOf } from '@/components/device-rules';
 import { Button } from '@/components/ui/button';
 import { SettingsGroup, SettingsLabel, SettingsRow, SettingsSection } from '@/components/settings-group';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { BackgroundEnvironmentButton, OpenButton, useOpenEnvironment } from '@/components/environment-controls';
 import { EnvironmentMenu } from '@/components/environment-menu';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { holding, isOpen, screenName } from '@/lib/environments';
@@ -18,9 +16,9 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/dialog';
 import { cn } from '@/lib/utils';
 import { lockedForAll, setBy } from '@/lib/organization';
-import { accent, palette } from '@/lib/colors';
+import { accent } from '@/lib/colors';
 import { cameraAllowed, CameraPermission, cameraRules } from '@/components/camera-control';
-import { BackupsPanel } from '@/components/backups-dialog';
+import { BackupsDialog, BackupsPanel } from '@/components/backups-dialog';
 import { useRemoveIslet } from '@/components/remove-islet-dialog';
 import { useCopyIslet } from '@/components/copy-islet-dialog';
 import { useResetIslet } from '@/components/reset-islet-dialog';
@@ -234,32 +232,6 @@ function DeviceSettings({id, state, busy, run, openDeviceRules}: {id: string; st
   </div>;
 }
 
-// The colour of the environment, in its bars, its waves and its page.
-function ColorCard({id, state, busy, run, className}: {id: string; state: State; busy: boolean; run: Run; className?: string}) {
-  const environment = state.environments.find(e => e.id === id);
-  const name = environment?.name ?? id;
-  const color = environment?.color ?? '';
-  const set = (next: string) => void run(() => api().SetEnvironmentColor(id, next));
-  const locked = !!state.appearanceImposed?.colors.includes(id);
-  const off = busy || locked;
-  return <SettingsSection className={className} icon={<Palette/>} title="Couleur"
-    action={<IsletFixLock state={state} id={id} setting="color" what="sa couleur" busy={busy} run={run}/>} description={locked ? `La couleur de ${name}, fixée ${setBy(state, 'islets')}.` : `La couleur de ${name} dans ses barres et dans cette page.`}>
-    {/* One colour among a few: arrows go from one to the next; choosing
-        the current one again keeps it. */}
-    <SettingsRow>
-      <ToggleGroup type="single" spacing={2} className="flex-wrap py-1" aria-label="Couleur" value={color} disabled={off} onValueChange={c => c && set(c)}>
-        {palette.map(c => <ToggleGroupItem key={c} value={c} aria-label={`Couleur ${c}`} className="h-7 w-7 min-w-7 rounded-full border-2 border-transparent px-0 disabled:opacity-50 data-[state=on]:border-foreground"
-          style={{backgroundColor: c}}/>)}
-      </ToggleGroup>
-    </SettingsRow>
-    <SettingsRow title="Autre couleur" htmlFor={`${id}-color`}>
-      <Input id={`${id}-color`} type="color" className="h-8 w-14 p-1" value={color || '#000000'} disabled={off}
-        onChange={event => set(event.target.value)}/>
-      <Button variant="outline" size="sm" disabled={off} onClick={() => set('')}><RotateCcw/>Couleur d’origine</Button>
-    </SettingsRow>
-  </SettingsSection>;
-}
-
 // Screen settings: whether several screens are allowed, off and
 // locked for an environment whose VM has a single screen; whether it keeps
 // running once no screen shows it (ARCHITECTURE.md 10.2); and the primary
@@ -331,15 +303,6 @@ export function EnvironmentActions({id, state, busy, run}: {id: string; state: S
   </div>;
 }
 
-// The shared backup workflow, directly on the islet's page.
-function BackupsCard({id, state, busy, run}: {id: string; state: State; busy: boolean; run: Run}) {
-  const e = state.environments.find(e => e.id === id);
-  if (!e?.backupable || e.state === 'absent') return null;
-  return <SettingsSection bare icon={<History/>} title="Sauvegardes" description="Gardez un état qui fonctionne pour pouvoir le retrouver plus tard.">
-    <BackupsPanel state={state} busy={busy} run={run} environment={id}/>
-  </SettingsSection>;
-}
-
 // Automatic saving on close, at most daily; policy restrictions stay in force.
 function AutomaticBackupsCard({id, state, busy, run}: {id: string; state: State; busy: boolean; run: Run}) {
   const e = state.environments.find(e => e.id === id);
@@ -349,7 +312,8 @@ function AutomaticBackupsCard({id, state, busy, run}: {id: string; state: State;
   // Each option imposed on its own, a lock beside each.
   const imposed = state.backupsImposed?.[id] ?? {enabled: false, keep: false};
   const set = (enabled: boolean, keep: number) => void run(() => api().SetEnvironmentBackups(id, enabled, keep));
-  return <SettingsSection icon={<ClockArrowDown aria-hidden="true"/>} title="Sauvegardes automatiques">
+  // Its rows say what they are: no title.
+  return <SettingsGroup>
     <SettingsRow title="Sauvegarder en fermant" htmlFor={`${id}-automatic-backups`} whole
       description={`Au moins ${hours} h entre deux sauvegardes automatiques${imposed.enabled ? ` · fixé ${setBy(state, state.locked?.islets ? 'islets' : 'automaticBackups')}` : ''}.`}>
       <IsletFixLock state={state} id={id} setting="backups" what="la sauvegarde en fermant" busy={busy} run={run}/>
@@ -365,7 +329,7 @@ function AutomaticBackupsCard({id, state, busy, run}: {id: string; state: State;
     </SettingsRow>}
     <PolicyLimitRow state={state} busy={busy} run={run} name="backupHours" title="Entre deux sauvegardes automatiques"
       description="Délai minimum entre deux sauvegardes du même îlot à sa fermeture, pour tous les îlots de cette personne." label={value => `${value} h`}/>
-  </SettingsSection>;
+  </SettingsGroup>;
 }
 
 // What the policy says of the new versions of the islet once worked in
@@ -546,78 +510,135 @@ function FailureNotices({id, state}: {id: string; state: State}) {
   </Alert>);
 }
 
-// Under the title of its page, below what it holds of the computer and in
-// the same way: what the islet may use of it, at a glance; its settings,
-// where it changes, on their own page.
-export function EnvironmentUses({id, state}: {id: string; state: State}) {
-  // Its ticks in its colour, as its page.
-  const color = state.environments.find(e => e.id === id)?.color;
-  const sound = state.environmentAudio[id] ?? {output: true, input: true};
-  const peripherals = state.environmentPeripherals[id] ?? {usb: true, bluetooth: true};
-  // Several screens: its VM may have one only.
-  const max = state.environmentMaxScreens[id] ?? 0;
-  const several = max !== 1 && (state.environmentMultiScreen[id] ?? true);
-  // In the order of its settings page: network, devices, then what it shares
-  // with the other islets, then sound and screens.
+// What an islet may use of the computer, at a glance on its page, in the
+// words of its permissions: what is really given, the policy and what the
+// computer cuts for every islet counted in, not the choice of the person
+// alone. A colour is never the only sign: each side has its title.
+export function EnvironmentUses({id, state, navigate}: {id: string; state: State; navigate(panel: Panel): void}) {
+  const sound = state.environmentAudio?.[id] ?? {output: true, input: true};
+  const peripherals = state.environmentPeripherals?.[id] ?? {usb: true, bluetooth: true};
+  const max = state.environmentMaxScreens?.[id] ?? 0;
+  const access = state.deviceAccess;
+  const may = (rule: Parameters<typeof isletForbidden>[2]) => !isletForbidden(state, id, rule);
   const uses: [LucideIcon, string, boolean, string?][] = [
-    [Network, 'Réseau', state.environmentNetwork[id] ?? true],
-    [Camera, 'Caméra', cameraAllowed(state.environmentRules[id])],
-    [Usb, 'USB', peripherals.usb],
-    [Bluetooth, 'Bluetooth', peripherals.bluetooth],
+    [Network, 'Réseau', (state.environmentNetwork?.[id] ?? true) && may('network')],
+    [Camera, 'Caméra', cameraAllowed(state.environmentRules?.[id]) && may('camera') && access?.cameraEnabled !== false],
+    [Usb, 'USB', peripherals.usb && may('usb') && access?.usbEnabled !== false],
+    [Bluetooth, 'Bluetooth', peripherals.bluetooth && may('bluetooth')],
   ];
-  // What it shares with the other islets, where this computer allows it:
-  // tinted while one way is open, how to use it in its tooltip.
+  // Between islets, only when there are several, and allowed on the computer.
   const files = state.fileSending, text = state.clipboardSending;
-  if (state.environments.length > 1 && files.available && files.enabled) {
+  if (state.environments.length > 1 && files?.available && files.enabled) {
     const send = !files.noSend.includes(id), receive = !files.noReceive.includes(id);
     uses.push([FileUp, 'Partage de fichiers', send || receive, [send && 'Envoyer : clic droit sur un fichier, puis « Envoyer vers… ».', receive && 'Reçus dans Téléchargements › Osixia Atoll.'].filter(Boolean).join(' ') || 'Ni envoi ni réception de fichiers.']);
   }
-  if (state.environments.length > 1 && text.available && text.enabled) {
+  if (state.environments.length > 1 && text?.available && text.enabled) {
     const send = !text.noSend.includes(id), receive = !text.noReceive.includes(id);
     uses.push([ClipboardCopy, 'Copier-coller', send || receive, [send && 'Envoyer : depuis la barre, après une copie.', receive && 'Reçu : à coller avec Ctrl+V.'].filter(Boolean).join(' ') || 'Ni envoi ni réception de texte.']);
   }
-  uses.push([Volume2, 'Haut-parleurs ou casque', sound.output], [Mic, 'Micro', sound.input], [Monitor, 'Plusieurs écrans', several]);
-  // A pill each: lightly tinted in its colour, its icon too, for what it
-  // may use; grey for what it may not.
-  return <ul className="flex min-w-0 flex-1 flex-wrap gap-2 text-sm" aria-label="Ce qu’il peut utiliser">
-    {uses.map(([Icon, label, on, hint]) => <Hint key={label} label={hint}><li tabIndex={hint ? 0 : undefined} className={cn('flex items-center gap-1.5 rounded-full border px-3 py-1', on ? 'border-transparent' : 'text-muted-foreground')}
-      style={on ? {backgroundColor: color ? `${color}1f` : 'color-mix(in oklab, var(--primary) 12%, transparent)'} : undefined}>
-      <Icon className="size-4" style={on && color ? {color} : undefined} aria-hidden="true"/>
-      <span>{label}</span>
-      <span className="sr-only">{on ? ' : oui' : ' : non'}</span>
-    </li></Hint>)}
-  </ul>;
+  uses.push([Volume2, 'Haut-parleurs ou casque', sound.output && may('speakers') && access?.speakersEnabled !== false],
+    [Mic, 'Micro', sound.input && may('microphone') && access?.microphoneEnabled !== false],
+    [Monitor, 'Plusieurs écrans', max !== 1 && (state.environmentMultiScreen?.[id] ?? true) && may('multiScreen')]);
+  const side = (title: string, on: boolean) => {
+    const list = uses.filter(use => use[2] === on);
+    return list.length > 0 && <section className="grid content-start gap-3.5" aria-label={title}>
+      <h2 className="font-semibold tracking-tight">{title}</h2>
+      <ul className="grid gap-x-5 gap-y-3 sm:grid-cols-2">
+        {list.map(([Icon, label, , hint]) => <Hint key={label} label={hint}><li tabIndex={hint ? 0 : undefined} className={cn('flex min-w-0 items-center gap-3 text-sm', !on && 'text-muted-foreground')}>
+          <span className={cn('flex size-9 shrink-0 items-center justify-center rounded-xl', on ? 'bg-primary text-primary-foreground' : 'bg-foreground/[0.07]')}><Icon className="size-4.5" aria-hidden="true"/></span>
+          {label}
+        </li></Hint>)}
+      </ul>
+    </section>;
+  };
+  return <div className="grid gap-4 rounded-2xl bg-foreground/[0.045] p-5">
+    <div className="grid gap-x-10 gap-y-6 lg:grid-cols-2">{side('Autorisé', true)}{side('Non autorisé', false)}</div>
+    <Button variant="ghost" size="sm" className="justify-self-end" onClick={() => navigate(isletSettings(id))}>Autorisations<ChevronRight/></Button>
+  </div>;
 }
 
-// The page of an islet, for everyone: going back in time and its colour;
-// what it may use and share is said under its title, and its settings
-// change it on their own page
-// (EnvironmentSettingsPage).
-export function EnvironmentPage({id, state, busy, run, navigate}: {id: string; state: State; busy: boolean; run: Run; navigate(panel: Panel): void}) {
-  const [backupRevision, setBackupRevision] = useState(0);
+// When the islet was last saved, read when the page shows and once an
+// operation on it ends, never on a timer.
+function LastBackup({id, state, busy, run, navigate}: {id: string; state: State; busy: boolean; run: Run; navigate(panel: Panel): void}) {
   const e = state.environments.find(e => e.id === id);
-  const color = e?.color;
+  const shown = !!e?.backupable && e.state !== 'absent';
+  const operation = e?.operation;
+  const [list, setList] = useState<BackupList | null>(null);
+  useEffect(() => {
+    if (!shown || operation) return;
+    let active = true;
+    api().Backups(id).then(value => { if (active) setList(value); }).catch(() => { if (active) setList(null); });
+    return () => { active = false; };
+  }, [id, shown, operation]);
+  if (!shown) return null;
+  const last = list?.available ? list.points.reduce<BackupPoint | undefined>((a, b) => !a || b.created > a.created ? b : a, undefined) : undefined;
+  const automatic = state.environmentBackups?.[id]?.enabled ?? true;
+  return <SettingsGroup>
+    <SettingsRow icon={<History/>} title={last ? `Sauvegardé ${savedAt(last.created)}` : list?.available ? 'Aucune sauvegarde' : 'Sauvegardes'}
+      description={last ? last.automatic ? 'Automatique, à la fermeture' : last.name : list?.available && automatic ? 'Automatique à la prochaine fermeture' : undefined}>
+      {list?.available && <BackupsDialog state={state} busy={busy} run={run} environment={id} triggerVariant="outline" triggerLabel="Sauvegarder" save/>}
+      <Button variant="ghost" size="sm" onClick={() => navigate(isletBackups(id))}>Sauvegardes<ChevronRight/></Button>
+    </SettingsRow>
+  </SettingsGroup>;
+}
+
+// « aujourd’hui à 18:40 », « hier à 18:40 », else its day.
+function savedAt(created: number) {
+  const at = new Date(created), time = at.toLocaleTimeString('fr-FR', {hour: '2-digit', minute: '2-digit'});
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  const day = at.toDateString() === new Date().toDateString() ? 'aujourd’hui' : at.toDateString() === yesterday.toDateString() ? 'hier'
+    : `le ${at.toLocaleDateString('fr-FR', {day: 'numeric', month: 'long', year: 'numeric'})}`;
+  return `${day} à ${time}`;
+}
+
+// After its state: who made the islet, named only when a key we trust signed
+// it; otherwise said not verified, never by the name its file gives itself
+// (ARCHITECTURE.md 12.9). dot parts it from what comes before.
+export function EnvironmentOrigin({environment: e, dot}: {environment: EnvironmentStatus; dot?: ReactNode}) {
+  if (!e.imported || e.verified && !e.publisher) return null;
+  return <>
+    {dot}
+    {e.verified
+      ? <span className="flex items-center gap-1.5 text-muted-foreground"><BadgeCheck className="size-3.5 shrink-0" aria-hidden="true"/>{e.imageName ? `${e.imageName}, fourni par ${e.publisher}` : `Fourni par ${e.publisher}`}</span>
+      : <span className="flex items-center gap-1.5 text-warning"><TriangleAlert className="size-3.5 shrink-0" aria-hidden="true"/>Origine non vérifiée</span>}
+  </>;
+}
+
+// The page of an islet, for everyone, read at a glance: what needs an answer
+// first, what it may use and when it was last saved. The rest is in its
+// other tabs, its icon and its colour beside its title. Reset and removal are in the menu beside its title
+// (EnvironmentActions).
+export function EnvironmentPage({id, state, busy, run, navigate}: {id: string; state: State; busy: boolean; run: Run; navigate(panel: Panel): void}) {
+  const e = state.environments.find(e => e.id === id);
   const update = state.guestUpdates?.[id];
-  // Its backups on the left, its automatic backups and its colour on the
-  // right; what needs an answer above them. Reset and removal are in the
-  // menu beside its title (EnvironmentActions).
-  return <div className="grid items-start gap-x-10 gap-y-8 lg:grid-cols-2" style={accent(color)}>
-    {update && <SettingsGroup className="lg:col-span-2"><SettingsRow icon={update.busy ? <Spinner/> : <RefreshCw/>} title={update.message}>
+  return <div className="grid gap-4" style={accent(e?.color)}>
+    {update && <SettingsGroup><SettingsRow icon={update.busy ? <Spinner/> : <RefreshCw/>} title={update.message}>
       {update.retry && <Button size="sm" disabled={busy || update.busy} onClick={() => void run(() => api().RetryGuestUpdate(id))}>Réessayer</Button>}
     </SettingsRow></SettingsGroup>}
     {/* Its last opening failed: going back, as on its home card. */}
-    {e && <div className="empty:hidden lg:col-span-2"><OpenFailedNotice state={state} environment={e} busy={busy} run={run}/></div>}
-    <div className="empty:hidden"><BackupsCard key={`${id}-${backupRevision}`} id={id} state={state} busy={busy} run={run}/></div>
-    <div className="grid gap-8">
-      <AutomaticBackupsCard id={id} state={state} busy={busy} run={run}/>
-      <RenewalCard id={id} state={state} busy={busy} run={run}/>
-      <ColorCard id={id} state={state} busy={busy} run={run}/>
-    </div>
-    {e?.state === 'running' && <GuestServiceText version={state.guestServices?.[id]}/>}
+    {e && <div className="empty:hidden"><OpenFailedNotice state={state} environment={e} busy={busy} run={run}/></div>}
     <SilentNotice id={id} state={state} navigate={navigate}/>
     <FailureNotices id={id} state={state}/>
     <SecureBootNotice id={id} state={state}/>
-    <IsletAdministration id={id} state={state} busy={busy} run={run}/>
+    <EnvironmentUses id={id} state={state} navigate={navigate}/>
+    <LastBackup id={id} state={state} busy={busy} run={run} navigate={navigate}/>
+    {e?.state === 'running' && <GuestServiceText version={state.guestServices?.[id]}/>}
+    <div className="grid items-start gap-x-10 gap-y-8 pt-4 empty:hidden">
+      <RenewalCard id={id} state={state} busy={busy} run={run}/>
+      <IsletAdministration id={id} state={state} busy={busy} run={run}/>
+    </div>
+  </div>;
+}
+
+// The backups of an islet, a tab of its page: those it has, and those it
+// makes by itself. The tab says what the first ones are.
+export function EnvironmentBackupsPage({id, state, busy, run}: {id: string; state: State; busy: boolean; run: Run}) {
+  const e = state.environments.find(e => e.id === id);
+  if (!e?.backupable || e.state === 'absent') return null;
+  return <div className="grid items-start gap-x-10 gap-y-8 lg:grid-cols-2" style={accent(e.color)}>
+    <BackupsPanel state={state} busy={busy} run={run} environment={id}/>
+    <AutomaticBackupsCard id={id} state={state} busy={busy} run={run}/>
   </div>;
 }
 

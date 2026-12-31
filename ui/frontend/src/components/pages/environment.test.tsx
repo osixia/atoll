@@ -5,7 +5,7 @@ import { act } from 'react';
 import { render } from '@/test/dom';
 import { api, type EnvironmentStatus, type State } from '@/bridge';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { EnvironmentPage, IsletGraphics3D, LocalNetwork } from '@/components/pages/environment';
+import { EnvironmentOrigin, EnvironmentPage, EnvironmentUses, IsletGraphics3D, LocalNetwork } from '@/components/pages/environment';
 
 const id = 'islet-00000001';
 const base = {
@@ -158,5 +158,27 @@ test('the devices of the local network say when this network keeps them closed',
     assert.match(text(), /Fermé pour le moment/);
     view.rerender(row({localNetworkClosed: true, localNetwork: []}));
     assert.match(text(), /n’accède qu’à Internet, pas aux appareils/);
+  } finally { view.unmount(); }
+});
+
+test('an islet names who made it only once verified', () => {
+  const origin = (extra: object) => <EnvironmentOrigin environment={{id, name: 'Travail', imported: true, imageName: 'Debian', ...extra} as EnvironmentStatus}/>;
+  const view = render(origin({verified: true, publisher: 'Exemple'}));
+  try {
+    assert.equal(text(), 'Debian, fourni par Exemple');
+    view.rerender(origin({verified: false, publisher: 'Exemple'}));
+    assert.equal(text(), 'Origine non vérifiée');
+  } finally { view.unmount(); }
+});
+
+test('what an islet may use counts the policy and what the computer cuts', () => {
+  const uses = (extra: object) => <TooltipProvider><EnvironmentUses id={id} state={{...base, ...extra} as State} navigate={() => {}}/></TooltipProvider>;
+  const refused = () => document.querySelector('[aria-label="Non autorisé"]')?.textContent ?? '';
+  const view = render(uses({}));
+  try {
+    assert.doesNotMatch(refused(), /Réseau|Micro|USB/);
+    view.rerender(uses({isletPolicies: {[id]: {nameable: true, forbidden: ['network'], imposed: [], devices: {}}}, deviceAccess: {usbEnabled: false, cameraEnabled: true, microphoneEnabled: false, speakersEnabled: true}}));
+    assert.match(refused(), /Réseau.*USB.*Micro/);
+    assert.doesNotMatch(refused(), /Haut-parleurs/);
   } finally { view.unmount(); }
 });

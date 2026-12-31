@@ -55,7 +55,7 @@ export function FirstIslet({state, action}: {state: State; action?: ReactNode}) 
       <EmptyTitle>Ajoutez votre premier îlot</EmptyTitle>
       <EmptyDescription>Un îlot garde à part ce que vous y faites : le perso, le travail, Internet, chacun de son côté.</EmptyDescription>
     </EmptyHeader>
-    {!state.isletChangesRefused && <EmptyContent>{action ?? <AddIsletDialog state={state} prominent/>}</EmptyContent>}
+    {!state.isletChangesRefused && <EmptyContent>{action ?? <AddIsletDialog state={state}/>}</EmptyContent>}
   </Empty>;
 }
 
@@ -64,8 +64,9 @@ export function FirstIslet({state, action}: {state: State; action?: ReactNode}) 
 // says of itself shows before anything is copied; one nobody we trust vouches for
 // says so at this moment, when the answer changes something.
 // trigger replaces the button that opens it, such as the entry of the menu
-// while there is no islet.
-export function AddIsletDialog({state, prominent = false, trigger}: {state: State; prominent?: boolean; trigger?: ReactNode}) {
+// while there is no islet. The islet goes to the archipelago group, the first
+// one without.
+export function AddIsletDialog({state, trigger, group = ''}: {state: State; trigger?: ReactNode; group?: string}) {
   const [open, setOpen] = useState(false);
   // Adding an islet is reserved: the code first, when the mode is closed.
   const reserved = useReserved(state);
@@ -155,7 +156,7 @@ export function AddIsletDialog({state, prominent = false, trigger}: {state: Stat
     if (!file) return;
     setStep({kind: 'adding', from: 'choose'}); setFailure(''); setProgress(null);
     try {
-      await api().AddIslet(file);
+      await api().AddIslet(file, group);
       setOpen(false);
       reset();
     } catch (cause) {
@@ -168,7 +169,7 @@ export function AddIsletDialog({state, prominent = false, trigger}: {state: Stat
     setStep({kind: 'adding', from: 'catalog'}); setFailure(''); setProgress(null);
     const tagged = islet.tags.find(t => t.tag === chosen[`${islet.source}/${islet.id}`]);
     try {
-      await api().AddCatalogIslet(islet.source, islet.id, tagged?.version ?? islet.version, tagged?.tag ?? '');
+      await api().AddCatalogIslet(islet.source, islet.id, tagged?.version ?? islet.version, tagged?.tag ?? '', group);
       setOpen(false);
       reset();
     } catch (cause) {
@@ -197,7 +198,7 @@ export function AddIsletDialog({state, prominent = false, trigger}: {state: Stat
   };
   const create = async () => {
     setReading(true); setFailure('');
-    try { await api().StartIsletCreator(); change(false); }
+    try { await api().StartIsletCreator(group); change(false); }
     catch (cause) { setFailure(cause instanceof Error ? cause.message : String(cause)); }
     finally { setReading(false); }
   };
@@ -207,13 +208,7 @@ export function AddIsletDialog({state, prominent = false, trigger}: {state: Stat
 
   return <>{reserved.dialog}<Dialog open={open} onOpenChange={change}>
     <DialogTrigger asChild>
-      {/* Prominent alone, for the first islet; else a band in dashes under
-          the archipelagos, as the target « Nouvel archipel », and lit as it is under a card, outside the
-          cards being moved (a dashed tile at the end of each archipelago
-          was tried and given up: it disturbed moving the cards). */}
-      {trigger ?? (prominent
-        ? <Button><Plus/>Ajouter</Button>
-        : <Button variant="ghost" className="h-auto min-h-24 w-full gap-2 rounded-2xl border-2 border-dashed font-normal text-muted-foreground hover:border-primary hover:bg-primary/5 hover:text-foreground focus-visible:border-primary dark:hover:bg-primary/5"><IsletGlyph state={state} sober="add" gradient/>Ajouter un îlot</Button>)}
+      {trigger ?? <Button><Plus/>Ajouter</Button>}
     </DialogTrigger>
     <DialogContent>
       <DialogHeader>

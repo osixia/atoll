@@ -17,13 +17,16 @@ import (
 func (p *API) fixAppearance(name string, imposed bool) (bool, error) {
 	a := p.app
 	switch name {
-	case "wavesHidden", "wavesStill":
+	case "wavesHidden", "wavesStill", "lightsHidden":
 		w := a.Waves()
 		return true, a.editPolicy(func(c *policy.Policy) error {
-			if name == "wavesHidden" {
+			switch name {
+			case "wavesHidden":
 				c.WavesHidden = &policy.Setting[bool]{Value: w.Hidden, Imposed: imposed}
-			} else {
+			case "wavesStill":
 				c.WavesStill = &policy.Setting[bool]{Value: w.Still, Imposed: imposed}
+			case "lightsHidden":
+				c.LightsHidden = &policy.Setting[bool]{Value: w.LightsHidden, Imposed: imposed}
 			}
 			return nil
 		})

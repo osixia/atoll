@@ -563,16 +563,13 @@ func consumeInitialSettings(store *policystore.Store, entries *envlist.List, per
 }
 
 type referenceOmissions struct {
-	archipelago, startup, home, personal, computer bool
+	archipelago, home, personal, computer bool
 }
 
 func (o referenceOmissions) message() string {
 	var details []string
 	if o.archipelago {
 		details = append(details, "Certains archipels ont perdu les îlots non sélectionnés. Les archipels devenus vides ont été laissés de côté.")
-	}
-	if o.startup {
-		details = append(details, "Le choix de l’îlot à ouvrir au démarrage a été laissé de côté.")
 	}
 	if o.home {
 		details = append(details, "L’ordre de l’accueil a été adapté aux îlots sélectionnés.")
@@ -623,16 +620,6 @@ func portablePolicy(p policy.Policy, selected map[string]string, omitted *refere
 		} else {
 			group.Islets = refs
 			p.Archipelagos[key] = group
-		}
-	}
-	if p.DefaultIslet != nil {
-		if ref, ok := reference(p.DefaultIslet.Value); ok {
-			copy := *p.DefaultIslet
-			copy.Value = ref
-			p.DefaultIslet = &copy
-		} else {
-			p.DefaultIslet = nil
-			omitted.startup = true
 		}
 	}
 	if p.HomeEnvironmentOrder != nil {

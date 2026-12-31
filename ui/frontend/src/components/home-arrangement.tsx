@@ -51,9 +51,11 @@ const keyboardCoordinates: KeyboardCoordinateGetter = (event, {context, currentC
 
 // Drop targets are fixed grid places, independent of the cards sliding
 // between them. Moving a card therefore never moves the target under it.
-export function HomeArrangement({state, groups, ids, busy, header, tile, reorderGroups, reorderEnvironments, moveEnvironment, createGroup}: {
+export function HomeArrangement({state, groups, ids, busy, header, tile, add, reorderGroups, reorderEnvironments, moveEnvironment, createGroup}: {
   state: State; groups: string[]; ids: string[]; busy: boolean;
   header(group: string, handle: ReactNode): ReactNode; tile(id: string, handle: ReactNode): ReactNode;
+  // The last card of an archipelago, to add an islet to it; none when false.
+  add(group: string): ReactNode;
   reorderGroups(groups: string[]): void; reorderEnvironments(group: string, ids: string[]): void;
   moveEnvironment(id: string, group: string, members: string[]): void; createGroup(id: string): void;
 }) {
@@ -176,7 +178,9 @@ export function HomeArrangement({state, groups, ids, busy, header, tile, reorder
         // The extra place only in the archipelago under the card: added to all
         // when the card is picked up, it could open a row and push the card
         // away from the pointer.
-        const count = originalMembers(group).length + (draggingCard && dragged.group !== group && place?.group === group ? 1 : 0);
+        const original = originalMembers(group).length;
+        const adding = add(group);
+        const count = original + (draggingCard && dragged.group !== group && place?.group === group ? 1 : 0);
         // No place shown where the islet may not go.
         const open = draggingCard && accepts(group);
         const gridStyle = draggingCard ? {gridAutoRows: `${height}px`} : undefined;
@@ -193,17 +197,24 @@ export function HomeArrangement({state, groups, ids, busy, header, tile, reorder
                   name={state.environments.find(e => e.id === id)!.name} imposed={imposed.environments || !!state.groupPolicies?.[group]?.fixed} setter={setBy(state, state.groupPolicies?.[group]?.fixed ? 'archipelagos' : 'homeEnvironmentOrder')} disabled={busy || ids.length < 2}
                   showHandle={!state.groupPolicies?.[group]?.fixed}
                   setNode={node => { if (node) nodes.current.set(id, node); else nodes.current.delete(id); }} hidden={draggingCard && id === dragged.id} render={handle => tile(id, handle)}/>)}
+                {/* The card « Ajouter un îlot », hidden while a card moves,
+                    keeps its cell: a gap for one gone, and its own cell given to one
+                    coming in, so that no row opens or closes. */}
+                {Array.from({length: Math.max(0, original - members.length)}, (_, index) => <div key={`gap-${index}`} aria-hidden="true"/>)}
+                {members.length <= original && adding && <div className={cn('grid', draggingCard && 'invisible')}>{adding}</div>}
               </div>
             </div>
           </section>}/>;
       })}
       {canCreate && <NewGroupTarget/>}
     </div>
+    {/* See-through as at rest, to keep its colour over the lights of the
+        page; what it passes over is blurred, its words staying readable. */}
     <DragOverlay dropAnimation={null}>{dragged && (dragged.kind === 'environment'
-      ? <div inert aria-hidden="true" className="pointer-events-none grid h-full cursor-grabbing rounded-3xl bg-background shadow-xl">{tile(dragged.id, null)}</div>
-      : <div inert aria-hidden="true" className="pointer-events-none grid gap-3 rounded-2xl bg-background p-3 shadow-xl ring-1 ring-border">
+      ? <div inert aria-hidden="true" className="pointer-events-none grid h-full cursor-grabbing rounded-3xl shadow-xl backdrop-blur-xl">{tile(dragged.id, null)}</div>
+      : <div inert aria-hidden="true" className="pointer-events-none grid gap-3 rounded-2xl p-3 shadow-xl ring-1 backdrop-blur-xl ring-border">
         {header(dragged.group, null)}
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{originalMembers(dragged.group).map(id => <div key={id}>{tile(id, null)}</div>)}</div>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{originalMembers(dragged.group).map(id => <div key={id}>{tile(id, null)}</div>)}{add(dragged.group)}</div>
       </div>)}</DragOverlay>
   </DndContext>;
 }

@@ -131,3 +131,23 @@ func TestNewGroupFollowsExistingDisplayOrder(t *testing.T) {
 		})
 	}
 }
+
+// An islet added goes to the archipelago it was asked from; gone, unknown or
+// the policy's, it stays in the first one.
+func TestPlaceAdded(t *testing.T) {
+	a := homeApp(t)
+	a.placeAdded("debian", "2")
+	a.placeAdded("", "2")
+	if g := a.environmentGroup("debian"); g != "2" {
+		t.Fatalf("added in the archipelago %s", g)
+	}
+	a.changePolicy(func(p *policy.Policy) {
+		p.Archipelagos = map[string]policy.Archipelago{"travail": {Name: "Travail"}}
+	})
+	for _, group := range []string{"", "9", "travail"} {
+		a.placeAdded("windows", group)
+		if g := a.environmentGroup("windows"); g != policy.DefaultArchipelago {
+			t.Fatalf("asked in %q: archipelago %s", group, g)
+		}
+	}
+}

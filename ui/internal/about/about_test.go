@@ -3,6 +3,7 @@ package about
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -69,15 +70,46 @@ func TestAgentStatesAndInvalidResponses(t *testing.T) {
 		{"long-version", []*agentv1.DiagnosticComponent{{Id: "usbvm", State: 1, Version: strings.Repeat("a", 129)}}, "unknown"},
 		{"control-character", []*agentv1.DiagnosticComponent{{Id: "usbvm", State: 1, Version: "version\nsecret"}}, "unknown"},
 		{"fingerprint", []*agentv1.DiagnosticComponent{{Id: "usbvm", State: 1, Fingerprint: "not hexadecimal"}}, "unknown"},
-		{"tool-space", []*agentv1.DiagnosticComponent{{Id: "usbvm", State: 1, Tools: []*agentv1.DiagnosticTool{{Name: "linux", Version: "7.0 rc"}}}}, "unknown"},
-		{"tool-twice", []*agentv1.DiagnosticComponent{{Id: "usbvm", State: 1, Tools: []*agentv1.DiagnosticTool{{Name: "linux", Version: "1"}, {Name: "linux", Version: "2"}}}}, "unknown"},
-		{"tool-empty", []*agentv1.DiagnosticComponent{{Id: "usbvm", State: 1, Tools: []*agentv1.DiagnosticTool{{Name: "linux"}}}}, "unknown"},
 		{"tools", []*agentv1.DiagnosticComponent{{Id: "usbvm", State: 1, Version: "0.1.0-dev+483a70f062f6", Fingerprint: strings.Repeat("a", 64), Tools: []*agentv1.DiagnosticTool{{Name: "linux", Version: "7.0.0-38.38"}}}}, "ready"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := Collector{Run: noCommands, Agent: func(context.Context) ([]*agentv1.DiagnosticComponent, error) { return tc.values, nil }}
 			if got := stateOf(c.Collect(context.Background()), "usbvm").State; got != tc.want {
 				t.Fatalf("%s, want %s", got, tc.want)
+			}
+		})
+	}
+}
+
+func manyTools(n int) []*agentv1.DiagnosticTool {
+	var tools []*agentv1.DiagnosticTool
+	for i := range n {
+		tools = append(tools, &agentv1.DiagnosticTool{Name: fmt.Sprintf("package-%d", i), Version: "1"})
+	}
+	return tools
+}
+
+// The packages of an image, refused, hide no state: neither that of its
+// system VM nor that of the others.
+func TestPackagesNeverHideTheStates(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		tools []*agentv1.DiagnosticTool
+		kept  int
+	}{
+		{"many", manyTools(maxTools), maxTools},
+		{"too-many", manyTools(maxTools + 1), 0},
+		{"space", []*agentv1.DiagnosticTool{{Name: "linux", Version: "7.0 rc"}}, 0},
+		{"twice", []*agentv1.DiagnosticTool{{Name: "linux", Version: "1"}, {Name: "linux", Version: "2"}}, 0},
+		{"empty", []*agentv1.DiagnosticTool{{Name: "linux"}}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := Collector{Run: noCommands, Agent: func(context.Context) ([]*agentv1.DiagnosticComponent, error) {
+				return []*agentv1.DiagnosticComponent{{Id: "netvm", State: 1, Tools: tc.tools}, {Id: "usbvm", State: 1}}, nil
+			}}
+			r := c.Collect(context.Background())
+			if net, usb := stateOf(r, "netvm"), stateOf(r, "usbvm"); net.State != "ready" || usb.State != "ready" || len(net.Tools) != tc.kept {
+				t.Fatalf("netvm %s with %d packages, usbvm %s", net.State, len(net.Tools), usb.State)
 			}
 		})
 	}

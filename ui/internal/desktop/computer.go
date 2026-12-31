@@ -27,7 +27,6 @@ type PolicyImposed struct {
 	ReducedUSBAudio   bool            `json:"reducedUsbAudio"`
 	AskDevices        bool            `json:"askDevices"`
 	ScreenOff         bool            `json:"screenOff"`
-	DefaultIslet      bool            `json:"defaultIslet"`
 	// WiFiOff, CableOff and BluetoothOff: the policy forbids them (radios.go);
 	// Airplane, it forbids both radios, the airplane mode imposed.
 	WiFiOff      bool `json:"wifiOff"`
@@ -59,7 +58,7 @@ func (a *App) policyImposed() PolicyImposed {
 	return PolicyImposed{Input: inputImposed(p),
 		OptimizeOnBattery: policy.Imposed(p.OptimizeOnBattery, p.Imposed),
 		PowerProfile:      policy.Imposed(p.PowerProfile, p.Imposed),
-		VoiceEnhancement:  policy.Imposed(p.VoiceEnhancement, p.Imposed), ReducedUSBAudio: policy.Imposed(p.ReducedUSBAudio, p.Imposed), AskDevices: policy.Imposed(p.AskDevices, p.Imposed), ScreenOff: policy.Imposed(p.ScreenOff, p.Imposed), DefaultIslet: policy.Imposed(p.DefaultIslet, p.Imposed),
+		VoiceEnhancement:  policy.Imposed(p.VoiceEnhancement, p.Imposed), ReducedUSBAudio: policy.Imposed(p.ReducedUSBAudio, p.Imposed), AskDevices: policy.Imposed(p.AskDevices, p.Imposed), ScreenOff: policy.Imposed(p.ScreenOff, p.Imposed),
 		WiFiOff: !r.WiFi, CableOff: !r.Cable, BluetoothOff: !r.Bluetooth, Airplane: r.AirplaneImposed(),
 		OpenWiFiOff: !k.OpenWiFi, OnlyOrgWiFi: k.OnlyOrgWiFi, WeakWiFiOff: !k.WeakWiFi, RelayedCardsOff: !k.RelayedCards, PortalPagesOff: !p.PortalPagesAllowed(),
 		VPNManageOff: !v.Manage, VPNAssignOff: !v.Assign, VPNConnectOff: !v.Connect,

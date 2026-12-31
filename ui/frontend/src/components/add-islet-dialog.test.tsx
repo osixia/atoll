@@ -34,7 +34,7 @@ for (const restricted of [false, true]) test('personal catalog approval, private
     TrustCatalog: async (...args: string[]) => {calls.push(args);},
   } as unknown as ReturnType<typeof api>}};
   const state = {admin: {available: true, protected: false}} as State;
-  const view = render(<TooltipProvider><AddIsletDialog prominent state={state}/></TooltipProvider>);
+  const view = render(<TooltipProvider><AddIsletDialog state={state}/></TooltipProvider>);
   try {
     await click('Ajouter');
     await click('Depuis un catalogue');
@@ -69,7 +69,7 @@ test('a partial catalog shows which islets need a download', async () => {
     }]}),
   } as unknown as ReturnType<typeof api>}};
   const state = {admin: {available: true, protected: false}} as State;
-  const view = render(<TooltipProvider><AddIsletDialog prominent state={state}/></TooltipProvider>);
+  const view = render(<TooltipProvider><AddIsletDialog state={state}/></TooltipProvider>);
   try {
     await click('Ajouter');
     await click('Depuis un catalogue');
@@ -92,7 +92,7 @@ test('what the person will no longer be able to do is told before adding, from a
     IsletFiles: async () => ({available: true, files: [file], unreadable: []}),
     PreviewIslet: async () => ({name: 'Bureau', system: 'linux', size: 1024, verified: false, noReset: true}),
   } as unknown as ReturnType<typeof api>}};
-  const view = render(<TooltipProvider><AddIsletDialog prominent state={{admin: {available: true, protected: false}} as State}/></TooltipProvider>);
+  const view = render(<TooltipProvider><AddIsletDialog state={{admin: {available: true, protected: false}} as State}/></TooltipProvider>);
   try {
     await click('Ajouter');
     await click('Depuis un catalogue');
@@ -105,5 +105,27 @@ test('what the person will no longer be able to do is told before adding, from a
     await act(async () => document.querySelector<HTMLButtonElement>('[role="radio"]')!.click());
     await click('Continuer');
     assert.match(document.body.textContent ?? '', /Une fois ajouté, seul l’administrateur pourra réinitialiser cet îlot\./);
+  } finally { view.unmount(); delete window.go; }
+});
+
+test('an islet is added to the archipelago of the button', async () => {
+  const added: unknown[][] = [];
+  window.go = {desktop: {API: {
+    IsletSources: async () => ({catalog: 'un catalogue'}),
+    CatalogIslets: async () => ({available: true, catalogs: [{source: 'osixia', islets: [
+      {source: 'osixia', id: 'internet', name: 'Internet', version: '2', system: 'linux', size: 1024, tags: []},
+    ]}]}),
+    AddCatalogIslet: async (...args: unknown[]) => { added.push(args); return 'internet-2'; },
+  } as unknown as ReturnType<typeof api>}};
+  const state = {admin: {available: true, protected: false}} as State;
+  const view = render(<TooltipProvider><AddIsletDialog state={state} group="2"/></TooltipProvider>);
+  try {
+    await click('Ajouter');
+    await click('Depuis un catalogue');
+    const row = [...document.querySelectorAll('[data-slot="item"]')].find(r => r.textContent?.includes('Internet'));
+    const add = row?.querySelector('button');
+    assert.ok(add);
+    await act(async () => add.click());
+    assert.deepEqual(added, [['osixia', 'internet', '2', '', '2']]);
   } finally { view.unmount(); delete window.go; }
 });

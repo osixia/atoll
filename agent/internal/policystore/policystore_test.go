@@ -143,6 +143,19 @@ func TestComputer(t *testing.T) {
 	}
 }
 
+// A setting that left the policy of a person is left out, the others kept,
+// rather than refuse the start.
+func TestSettingThatLeftThePolicy(t *testing.T) {
+	dir := t.TempDir()
+	mustOpen(t, dir)
+	if err := os.WriteFile(filepath.Join(dir, peopleDir, "p1.json"), []byte(`{"defaultIslet":{"value":{"key":"travail"},"imposed":true},"keyboardLayout":{"value":"fr","imposed":true}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if e := mustOpen(t, dir).Effective("p1"); e.KeyboardLayout == nil || e.KeyboardLayout.Value != "fr" || !e.KeyboardLayout.Imposed {
+		t.Fatalf("policy kept: %+v", e.KeyboardLayout)
+	}
+}
+
 // Nothing invalid is kept.
 func TestRefusals(t *testing.T) {
 	s, err := Open(t.TempDir())

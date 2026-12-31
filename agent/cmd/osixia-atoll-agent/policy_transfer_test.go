@@ -207,23 +207,21 @@ func TestSelectiveArchiveAndModel(t *testing.T) {
 func TestPortablePolicyReportsOmittedReferences(t *testing.T) {
 	kept := policy.IsletRef{Key: "work", Image: "osixia/debian"}
 	missing := policy.IsletRef{Key: "other", Image: "osixia/internet"}
-	replaced := policy.IsletRef{Key: "work", Image: "osixia/internet"}
 	p := policy.Policy{
 		Islets: map[string]policy.Islet{"work": {Image: kept.Image}},
 		Archipelagos: map[string]policy.Archipelago{
 			"work":  {Islets: []policy.IsletRef{kept, missing}},
 			"other": {Islets: []policy.IsletRef{missing}},
 		},
-		DefaultIslet:         &policy.Setting[policy.IsletRef]{Value: replaced},
 		HomeEnvironmentOrder: &policy.Setting[policy.HomeEnvironmentOrder]{Value: policy.HomeEnvironmentOrder{"islet-00000001", "other"}},
 	}
 	var omitted referenceOmissions
 	got := portablePolicy(p, map[string]string{"work": "islet-00000001"}, &omitted)
-	if got.DefaultIslet != nil || len(got.Archipelagos) != 1 || !slices.Equal(got.Archipelagos["work"].Islets, []policy.IsletRef{kept}) ||
+	if len(got.Archipelagos) != 1 || !slices.Equal(got.Archipelagos["work"].Islets, []policy.IsletRef{kept}) ||
 		!slices.Equal(got.HomeEnvironmentOrder.Value, policy.HomeEnvironmentOrder{"work"}) {
 		t.Fatal("references were lost, kept or remapped incorrectly")
 	}
-	if omitted != (referenceOmissions{archipelago: true, startup: true, home: true}) {
+	if omitted != (referenceOmissions{archipelago: true, home: true}) {
 		t.Fatalf("omissions: %+v", omitted)
 	}
 }

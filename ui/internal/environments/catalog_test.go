@@ -66,3 +66,15 @@ func TestListFollowsWhatIsThere(t *testing.T) {
 		t.Fatal("islet still there")
 	}
 }
+
+// The publisher of an islet is told only once its file is verified.
+func TestPublisherOnlyWhenVerified(t *testing.T) {
+	r := islets.Record{ID: "islet-00000001", Name: "Travail", Publisher: "exemple"}
+	if got := FromRecord(r).Publisher; got != "" {
+		t.Fatalf("unverified: %q", got)
+	}
+	r.Verified = true
+	if got := FromRecord(r).Publisher; got != "exemple" {
+		t.Fatalf("verified: %q", got)
+	}
+}

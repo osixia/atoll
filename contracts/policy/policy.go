@@ -30,10 +30,6 @@ type Setting[T any] struct {
 type Policy struct {
 	// Imposed imposes every setting the policy gives.
 	Imposed bool `json:"imposed,omitempty"`
-	// DefaultIslet is the islet that opens on every screen when nothing is
-	// shown anywhere, of the person's policy, imposed or proposed, the person
-	// choosing hers otherwise.
-	DefaultIslet *Setting[IsletRef] `json:"defaultIslet,omitempty"`
 	// The home display order may be proposed or independently imposed.
 	HomeGroupOrder       *Setting[HomeGroupOrder]       `json:"homeGroupOrder,omitempty"`
 	HomeEnvironmentOrder *Setting[HomeEnvironmentOrder] `json:"homeEnvironmentOrder,omitempty"`
@@ -130,15 +126,17 @@ type Policy struct {
 	// Boot (Islet.SecureBoot, SecureBootOf): imposed on, no islet starts
 	// without it, whatever its own entry says.
 	IsletSecureBoot *Setting[bool] `json:"isletSecureBoot,omitempty"`
-	// BatteryPercentage, WavesHidden, WavesStill and HomeCards are the
+	// BatteryPercentage, WavesHidden, WavesStill, LightsHidden and HomeCards are the
 	// appearance of the
 	// interface (appearance.go). The theme and the night mode are the
 	// person's alone (decided on 18 November 2026).
 	BatteryPercentage *Setting[bool] `json:"batteryPercentage,omitempty"`
-	// WavesHidden: the waves are not drawn; WavesStill: they no longer drift.
-	WavesHidden *Setting[bool]   `json:"wavesHidden,omitempty"`
-	WavesStill  *Setting[bool]   `json:"wavesStill,omitempty"`
-	HomeCards   *Setting[string] `json:"homeCards,omitempty"`
+	// WavesHidden: the waves are not drawn; WavesStill: they no longer drift;
+	// LightsHidden: the lights in the corners, behind them, are not drawn.
+	WavesHidden  *Setting[bool]   `json:"wavesHidden,omitempty"`
+	WavesStill   *Setting[bool]   `json:"wavesStill,omitempty"`
+	LightsHidden *Setting[bool]   `json:"lightsHidden,omitempty"`
+	HomeCards    *Setting[string] `json:"homeCards,omitempty"`
 	// The keyboard, mouse and touchpad, option by option, PowerProfile,
 	// VoiceEnhancement and
 	// ReducedUSBAudio (the jacks and the built-in devices before the USB
@@ -405,9 +403,6 @@ func (p Policy) Validate() error {
 		if err := p.ClipboardSending.Value.validateGiven(true); err != nil {
 			return err
 		}
-	}
-	if d := p.DefaultIslet; d != nil && !d.Value.valid() {
-		return errors.New("îlot par défaut invalide")
 	}
 	if err := p.validateAccessibility(); err != nil {
 		return err

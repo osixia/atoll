@@ -13,7 +13,7 @@ func TestCreationCannotBypassImportPolicy(t *testing.T) {
 	app := &App{Islets: &islets.Store{}}
 	app.setPolicy(policy.Policy{IsletFilesDisabled: true})
 	p := &API{app: app}
-	if err := p.StartIsletCreator(); !errors.Is(err, errIsletFilesDisabled) {
+	if err := p.StartIsletCreator(""); !errors.Is(err, errIsletFilesDisabled) {
 		t.Fatal(err)
 	}
 	if got := app.creationStatus(); got.CanImport || got.Reason == "" {

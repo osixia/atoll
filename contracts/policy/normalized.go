@@ -34,6 +34,7 @@ func (p Policy) Normalized() Policy {
 	n.IsletGraphics3D = fold(p.IsletGraphics3D, all)
 	n.IsletSecureBoot = fold(p.IsletSecureBoot, all)
 	n.IsletChanges = fold(p.IsletChanges, all)
+	n.LightsHidden = fold(p.LightsHidden, all)
 	n.BatteryPercentage, n.WavesHidden, n.WavesStill, n.HomeCards = fold(p.BatteryPercentage, all), fold(p.WavesHidden, all), fold(p.WavesStill, all), fold(p.HomeCards, all)
 	n.KeyboardLayout, n.KeyboardRepeat = fold(p.KeyboardLayout, all), fold(p.KeyboardRepeat, all)
 	n.PointerLeftHanded, n.PointerSpeed, n.NaturalScroll, n.PointerAcceleration = fold(p.PointerLeftHanded, all), fold(p.PointerSpeed, all), fold(p.NaturalScroll, all), fold(p.PointerAcceleration, all)
@@ -55,7 +56,6 @@ func (p Policy) Normalized() Policy {
 	n.Welcome = fold(p.Welcome, all)
 	n.PINMin, n.CodeMin, n.SecurityKey = fold(p.PINMin, all), fold(p.CodeMin, all), fold(p.SecurityKey, all)
 	n.Archipelagos = maps.Clone(p.Archipelagos)
-	n.DefaultIslet = fold(p.DefaultIslet, all)
 	if p.Islets != nil {
 		n.Islets = make(map[string]Islet, len(p.Islets))
 		for key, r := range p.Islets {

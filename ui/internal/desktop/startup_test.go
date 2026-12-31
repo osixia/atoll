@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/osixia/atoll/ui/internal/bar"
+	"github.com/osixia/atoll/ui/internal/environments"
 )
 
 func TestRestorable(t *testing.T) {
@@ -28,6 +29,28 @@ func TestRestorable(t *testing.T) {
 	}
 	if got := restorable([]string{"ubuntu"}, map[string][]string{}, laptop); !slices.Equal(got, []string{"ubuntu"}) {
 		t.Errorf("without a choice of screens: got %v, it takes them all", got)
+	}
+}
+
+// Nothing left shown, the only islet opens; among several, none is chosen.
+func TestOnlyIslet(t *testing.T) {
+	one := []environments.Environment{{ID: "debian"}}
+	two := append(slices.Clone(one), environments.Environment{ID: "internet"})
+	for _, c := range []struct {
+		name   string
+		islets []environments.Environment
+		shown  []string
+		want   string
+	}{
+		{"none", nil, nil, ""},
+		{"the only one", one, nil, "debian"},
+		{"the other shown is gone", one, []string{"gone"}, "debian"},
+		{"left shown, its screen unplugged", one, []string{"debian"}, ""},
+		{"several", two, nil, ""},
+	} {
+		if got := onlyIslet(c.islets, c.shown); got != c.want {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
 	}
 }
 

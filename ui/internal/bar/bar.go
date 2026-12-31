@@ -155,9 +155,11 @@ type State struct {
 	// (ARCHITECTURE.md 10.7).
 	Anomaly bool `json:"anomaly,omitempty"`
 	// WavesStill and WavesHidden tell how the waves of the bars and the veils
-	// show: still, or not at all.
-	WavesStill  bool `json:"wavesStill"`
-	WavesHidden bool `json:"wavesHidden"`
+	// show: still, or not at all; LightsHidden, that the lights behind them
+	// are not drawn.
+	WavesStill   bool `json:"wavesStill"`
+	WavesHidden  bool `json:"wavesHidden"`
+	LightsHidden bool `json:"lightsHidden"`
 	// BackgroundPicture is the version of the picture behind the waves of the
 	// veils, 0 for none; never in the bars.
 	BackgroundPicture int64 `json:"backgroundPicture"`
@@ -195,6 +197,9 @@ type State struct {
 	// Page is the environment whose page the full interface shows, whose
 	// colour the waves of the veils take; empty on the other pages.
 	Page Environment `json:"page"`
+	// Asking tells that a question of the full interface darkens it: the veil
+	// darkens with it the strip above the window, in place of the bar.
+	Asking bool `json:"asking,omitempty"`
 	// Identify lists the screens while they are identified: each veil shows
 	// the number and the name of its screen.
 	Identify []Mark `json:"identify"`

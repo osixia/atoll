@@ -5,5 +5,5 @@ import { cn } from '@/lib/utils';
 // without one. prominent: a Bluetooth device, chosen in a list by that name.
 export function Announced({name, prominent = false}: {name?: string; prominent?: boolean}) {
   if (!name) return null;
-  return <span className={cn('block font-normal break-words', prominent ? 'text-sm text-foreground/85' : 'text-xs text-muted-foreground')}>se présente comme : <bdi>{name}</bdi></span>;
+  return <span className={cn('block font-normal break-words', prominent ? 'text-sm text-foreground/85' : 'text-xs text-muted-foreground')}>nom annoncé : <bdi>{name}</bdi></span>;
 }

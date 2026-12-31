@@ -101,7 +101,7 @@ function OfferSection({offer, state, busy, run, alone}: {offer: FileOffer; state
   // lagoon; Sober, the route between the two islets. How much has gone
   // under it, right under the bar of the route, between its two ends.
   const atoll = state.homeCards !== 'sober';
-  const still = !!state.waves?.still || !!state.waves?.hidden || !!state.wavesSaving;
+  const still = !!state.wavesSaving;
   const route = (to: string, progress: number, step: RouteStep, label: string, gone?: ReactNode) => {
     const outcome = step === 'arrived' || step === 'stopped' ? step : undefined;
     return <SettingsRow className="flex-col items-stretch gap-1 py-3">

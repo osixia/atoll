@@ -144,14 +144,20 @@ export function BackgroundSection({state, busy, run}: {state: State; busy: boole
 }
 
 // How the waves of the bar, the pages, the veil and the background of the
-// screens show: drifting, still, or not at all. Saved at once.
+// screens show: drifting, still, or not at all, and the lights behind them.
+// Saved at once.
 export function WavesSection({state, busy, run}: {state: State; busy: boolean; run(action: () => Promise<void>): Promise<void>}) {
-  const still = state.waves?.still ?? false, hidden = state.waves?.hidden ?? false;
-  const set = (next: {still?: boolean; hidden?: boolean}) => void run(() => api().SetWaves(next.still ?? still, next.hidden ?? hidden));
-  const hiddenLocked = !!state.appearanceImposed?.wavesHidden, stillLocked = !!state.appearanceImposed?.wavesStill;
+  const still = state.waves?.still ?? false, hidden = state.waves?.hidden ?? false, lightsHidden = state.waves?.lightsHidden ?? false;
+  const set = (next: {still?: boolean; hidden?: boolean; lightsHidden?: boolean}) => void run(() => api().SetWaves(next.still ?? still, next.hidden ?? hidden, next.lightsHidden ?? lightsHidden));
+  const hiddenLocked = !!state.appearanceImposed?.wavesHidden, stillLocked = !!state.appearanceImposed?.wavesStill, lightsLocked = !!state.appearanceImposed?.lightsHidden;
+  const picture = (state.backgroundPicture ?? 0) > 0;
   return <SettingsSection icon={<Waves/>} title="Vagues"
-    description={hiddenLocked || stillLocked ? `Le décor de la barre, des pages et du fond de l’écran. Fixé ${setBy(state, (['wavesHidden', 'wavesStill'] as const).filter(key => state.appearanceImposed?.[key]))}.` : 'Le décor de la barre, des pages et du fond de l’écran.'}>
-    <SettingsRow title="Afficher les vagues" htmlFor="waves-shown" whole description="Désactivé, le fond reste uni.">
+    description={hiddenLocked || stillLocked || lightsLocked ? `Le décor de la barre, des pages et du fond de l’écran. Fixé ${setBy(state, (['wavesHidden', 'wavesStill', 'lightsHidden'] as const).filter(key => state.appearanceImposed?.[key]))}.` : 'Le décor de la barre, des pages et du fond de l’écran.'}>
+    <SettingsRow title="Afficher les lueurs" htmlFor="lights-shown" whole description={picture ? 'Cachées pour l’instant : le fond d’écran les remplace.' : 'Les couleurs douces dans les coins, derrière les vagues.'}>
+      <FixLock state={state} setting="lightsHidden" what="l’affichage des lueurs" imposed={lightsLocked} busy={busy} run={run}/>
+      <Switch id="lights-shown" checked={!lightsHidden} disabled={busy || lightsLocked} onCheckedChange={on => set({lightsHidden: !on})}/>
+    </SettingsRow>
+    <SettingsRow title="Afficher les vagues" htmlFor="waves-shown" whole description={`Désactivé, il ne reste que ${picture ? 'le fond d’écran' : lightsHidden ? 'un fond uni' : 'les lueurs'}.`}>
       <FixLock state={state} setting="wavesHidden" what="l’affichage des vagues" imposed={hiddenLocked} busy={busy} run={run}/>
       <Switch id="waves-shown" checked={!hidden} disabled={busy || hiddenLocked} onCheckedChange={on => set({hidden: !on})}/>
     </SettingsRow>

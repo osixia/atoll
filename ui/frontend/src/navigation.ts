@@ -1,4 +1,4 @@
-import { isIsletResourcesPanel, isletOfResources, isIsletSettingsPanel, isletOfSettings, type Panel } from './bridge';
+import { isIsletBackupsPanel, isletOfBackups, isIsletResourcesPanel, isletOfResources, isIsletSettingsPanel, isletOfSettings, type Panel } from './bridge';
 
 // An islet added from a file has its own name, which the page passes on.
 export const titles: Record<string, string> = {
@@ -37,6 +37,7 @@ export function tabOf(panel: Panel): Tab {
 // computer, then the page. A tab itself has none.
 export function trail(panel: Panel): Panel[] {
   if (isIsletResourcesPanel(panel)) return ['home', isletOfResources(panel), panel];
+  if (isIsletBackupsPanel(panel)) return ['home', isletOfBackups(panel), panel];
   if (isIsletSettingsPanel(panel)) return ['home', isletOfSettings(panel), panel];
   const tab = tabOf(panel);
   return panel === tab ? [panel] : [tab, panel];
@@ -46,6 +47,7 @@ export function trail(panel: Panel): Panel[] {
 // not the name given to it.
 export function pageTitle(panel: string): string | undefined {
   if (isIsletResourcesPanel(panel)) return 'Ressources';
+  if (isIsletBackupsPanel(panel)) return 'Sauvegardes';
   if (isIsletSettingsPanel(panel)) return 'Autorisations';
   return titles[panel];
 }

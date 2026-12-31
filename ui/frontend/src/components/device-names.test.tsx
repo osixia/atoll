@@ -17,10 +17,10 @@ test('the type is the title, the name announced comes under it, said as such', (
   const view = render(<DeviceItem device={device({announced: 'Clavier de confiance'})} colors={{}}/>);
   try {
     assert.equal(view.container.querySelector('[data-slot="item-title"]')?.textContent, 'Stockage USB');
-    assert.ok(view.container.textContent?.includes('se présente comme : Clavier de confiance'));
+    assert.ok(view.container.textContent?.includes('nom annoncé : Clavier de confiance'));
     assert.equal(view.container.querySelector('bdi')?.textContent, 'Clavier de confiance');
     view.rerender(<DeviceItem device={device({})} colors={{}}/>);
-    assert.ok(!view.container.textContent?.includes('se présente comme'));
+    assert.ok(!view.container.textContent?.includes('nom annoncé'));
   } finally { view.unmount(); }
 });
 
@@ -33,12 +33,12 @@ test('a device no islet has yet says where to choose it, unless it is a camera n
 test('a button says the label, a rule keeps the name announced', async () => {
   const saved: unknown[] = [];
   window.go = {desktop: {API: {SetStationRules: async (rules: unknown) => { saved.push(rules); }} as unknown as ReturnType<typeof api>}};
-  const d = device({announced: 'Rouge', label: 'Stockage USB (se présente comme : Rouge)'});
+  const d = device({announced: 'Rouge', label: 'Stockage USB (nom annoncé : Rouge)'});
   const run = async (action: () => Promise<void>) => action();
   const view = render(<><KeyboardAnswer device={d} busy={false} run={run}/><OfferSwitch device={d} busy={false} run={run}/></>);
   try {
-    assert.ok(view.container.querySelector('button[aria-label="Utiliser Stockage USB (se présente comme : Rouge)"]'));
-    const toggle = view.container.querySelector<HTMLButtonElement>('button[aria-label="Autoriser Stockage USB (se présente comme : Rouge) dans les îlots"]');
+    assert.ok(view.container.querySelector('button[aria-label="Utiliser Stockage USB (nom annoncé : Rouge)"]'));
+    const toggle = view.container.querySelector<HTMLButtonElement>('button[aria-label="Autoriser Stockage USB (nom annoncé : Rouge) dans les îlots"]');
     await act(async () => toggle!.click());
     assert.deepEqual(saved, [{off: [], allow: [], deny: [{bus: 'usb', identity: 'usb:1234:5678:A1', name: 'Rouge', kind: 'storage'}]}]);
   } finally { view.unmount(); delete window.go; }
@@ -56,7 +56,7 @@ test('a list names a rule by its type then the name announced, or by its name al
     const titles = [...view.container.querySelectorAll('[data-slot="item-title"]')].map(t => t.textContent);
     assert.deepEqual(titles, ['Clé de sécurité', 'Stockage USB', 'Téléphone', 'Ancienne règle']);
     assert.deepEqual([...view.container.querySelectorAll('bdi')].map(b => b.textContent), ['Bleue', 'Portable de Lucie']);
-    assert.ok(view.container.querySelector('button[aria-label="Retirer Clé de sécurité (se présente comme : Bleue)"]'));
+    assert.ok(view.container.querySelector('button[aria-label="Retirer Clé de sécurité (nom annoncé : Bleue)"]'));
     assert.ok(view.container.querySelector('button[aria-label="Retirer Ancienne règle"]'));
   } finally { view.unmount(); }
 });

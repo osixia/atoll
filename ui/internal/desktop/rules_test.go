@@ -305,18 +305,21 @@ func TestAppearanceLocks(t *testing.T) {
 	api := &API{app: a}
 	// A proposal shown, changed by the person: hers, that option only.
 	a.setPolicy(policy.Policy{WavesStill: &policy.Setting[bool]{Value: true}, WavesHidden: &policy.Setting[bool]{Value: false}})
-	if err := api.SetWaves(false, false); err != nil || a.Waves().Still || !a.Preferences.Chosen(preferences.ChosenWavesStill) || a.Preferences.Chosen(preferences.ChosenWavesHidden) {
+	if err := api.SetWaves(false, false, false); err != nil || a.Waves().Still || !a.Preferences.Chosen(preferences.ChosenWavesStill) || a.Preferences.Chosen(preferences.ChosenWavesHidden) {
 		t.Fatalf("waves chosen: %v %+v", err, a.Waves())
 	}
 	a.setPolicy(policy.Policy{})
-	for _, name := range []string{"wavesHidden", "wavesStill", "homeCards"} {
+	for _, name := range []string{"wavesHidden", "wavesStill", "lightsHidden", "homeCards"} {
 		if err := api.FixPolicySetting(name, true); err != nil {
 			t.Fatal(name, err)
 		}
 	}
 	p := a.policy()
-	if !p.WavesHidden.Imposed || !p.WavesStill.Imposed || !p.HomeCards.Imposed {
+	if !p.WavesHidden.Imposed || !p.WavesStill.Imposed || !p.LightsHidden.Imposed || !p.HomeCards.Imposed {
 		t.Fatalf("imposed: %s", agent.policy)
+	}
+	if err := api.SetWaves(false, false, true); err != errImposed || a.Waves().LightsHidden {
+		t.Fatalf("lights hidden against the policy: %v", err)
 	}
 	for _, name := range []string{"wavesStill"} {
 		if err := api.FixPolicySetting(name, false); err != nil {
@@ -379,34 +382,6 @@ func TestHomeLocks(t *testing.T) {
 	}
 	if _, err := policy.Parse(agent.policy); err != nil {
 		t.Fatal(err)
-	}
-}
-
-// The islet by default: the person's; given by the administrator in the
-// policy by its name, the default of the person, then imposed; none again.
-func TestDefaultIslet(t *testing.T) {
-	agent := &policyAgent{policy: []byte(`{}`)}
-	a := New("", "", "", false, &environments.Simulated{}, settings.PortalCheck{})
-	a.Preferences, a.Agent, a.Settings = preferences.Load(""), &agentclient.Client{IPC: agent}, newRadios()
-	api := &API{app: a}
-	if err := api.SetDefaultIslet("internet"); err != nil || a.defaultIslet() != "internet" {
-		t.Fatalf("the person's: %v", err)
-	}
-	if err := api.SetPolicyDefaultIslet("debian"); err != nil || a.defaultIslet() != "debian" || a.policy().DefaultIslet.Value.Key != "debian" || a.policy().DefaultIslet.Imposed {
-		t.Fatalf("given: %v %s", err, agent.policy)
-	}
-	if err := api.FixPolicySetting("defaultIslet", true); err != nil || !a.policy().DefaultIslet.Imposed || api.SetDefaultIslet("internet") != errImposed {
-		t.Fatalf("imposed: %v %s", err, agent.policy)
-	}
-	// Changed while imposed, it stays so.
-	if err := api.SetPolicyDefaultIslet("internet"); err != nil || !a.policy().DefaultIslet.Imposed || a.defaultIslet() != "internet" {
-		t.Fatalf("changed: %v %s", err, agent.policy)
-	}
-	if err := api.SetPolicyDefaultIslet(""); err != nil || a.policy().DefaultIslet != nil || a.defaultIslet() != "" {
-		t.Fatalf("none: %v %s", err, agent.policy)
-	}
-	if api.SetDefaultIslet("inconnu") == nil {
-		t.Fatal("an unknown islet")
 	}
 }
 

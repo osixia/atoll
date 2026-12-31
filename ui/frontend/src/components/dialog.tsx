@@ -2,6 +2,7 @@ import type { ComponentProps, ReactNode } from 'react';
 import { ChevronRight, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Hint } from '@/components/hint';
+import { OpenQuestion } from '@/lib/open-questions';
 import { Button } from '@/components/ui/button';
 import { DialogClose, DialogContent as NativeDialogContent, DialogFooter as NativeDialogFooter } from '@/components/ui/dialog';
 import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '@/components/ui/item';
@@ -37,6 +38,7 @@ export function DialogChoiceMedia({children}: {children: ReactNode}) {
 export function DialogContent({className, children, ...props}: ComponentProps<typeof NativeDialogContent>) {
   return <NativeDialogContent {...props} className={cn('[&>button:last-child]:hidden inset-0 m-auto h-auto self-center max-h-[calc(100dvh-2rem)] overflow-y-auto translate-x-0 translate-y-0 flex flex-col [&>*]:shrink-0 rounded-3xl border-foreground/10 shadow-2xl shadow-black/40', className)}>
 
+    <OpenQuestion/>
     {children}
     <Hint label="Fermer"><DialogClose asChild>
       <Button variant="ghost" size="icon-xs" className="absolute top-4 right-4 text-muted-foreground" aria-label="Fermer"><X className="size-4"/></Button>

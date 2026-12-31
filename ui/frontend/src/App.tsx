@@ -1,11 +1,12 @@
 import { hiddenPage } from './lib/page-visibility';
+import { followQuestions } from './lib/open-questions';
 import { snapshotEvents } from './lib/snapshot-events';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { beginMiniSwitch, enterMiniContent, setMiniFrame } from './lib/mini-switch';
 import { followMiniHeight } from './lib/mini-height';
 import { fadeInWindow, fadeOutWindow, pageMotion, playPageMotion, tabsOf } from './lib/page-motion';
 import { LifeBuoy } from 'lucide-react';
-import { isIsletResourcesPanel, isletOfResources, isletResources, isIsletPanel, isIsletSettingsPanel, isletOfSettings, isletSettings, api, viewOfKeys, onAudio, onBlank, onShutdownAsk, onDisplay, onPointer, onEnvironments, onFiles, onNetwork, onPower, onView, applyAudioUpdate, audioUpdateFromState, type AudioUpdate, type Device, type Panel, type State, type View } from './bridge';
+import { isIsletBackupsPanel, isletOfBackups, isIsletResourcesPanel, isletOfResources, isletResources, isIsletPanel, isIsletSettingsPanel, isletOfSettings, isletSettings, api, viewOfKeys, onAudio, onBlank, onShutdownAsk, onDisplay, onPointer, onEnvironments, onFiles, onNetwork, onPower, onView, applyAudioUpdate, audioUpdateFromState, type AudioUpdate, type Device, type Panel, type State, type View } from './bridge';
 import { administrationPanels, pageTitle, titles } from './navigation';
 import { administrationShown } from './lib/admin';
 import { pageIcons } from './components/page-icons';
@@ -47,7 +48,7 @@ import { ScreenPage } from './components/pages/screen';
 import { DevicesPage } from './components/pages/devices';
 import { InputPage } from './components/pages/input';
 import { AboutPage, ExchangesPage, MiniAbout } from './components/pages/about';
-import { EnvironmentResourcesPage, EnvironmentPage, EnvironmentSettingsPage } from './components/pages/environment';
+import { EnvironmentBackupsPage, EnvironmentResourcesPage, EnvironmentPage, EnvironmentSettingsPage } from './components/pages/environment';
 import { IsletPageLayout } from './components/islet-page-layout';
 import { Placeholder } from './components/pages/placeholder';
 import { Alert, AlertDescription } from './components/ui/alert';
@@ -303,6 +304,8 @@ export default function App() {
   useEffect(() => {
     document.body.classList.add('bg-transparent');
   }, []);
+  // A question darkens the strip above the full window too (Veil).
+  useEffect(() => view === 'full' ? followQuestions(open => void api().ShowQuestion(open).catch(() => {})) : undefined, [view]);
   // The veils follow the page of the full view, for the colour of their
   // waves.
   useEffect(() => {
@@ -371,8 +374,8 @@ export default function App() {
   useEffect(() => {
     if (state && panel === 'sharing' && state.environments.length < 2) setPanel('protection');
     if (state && administrationPanels.includes(panel) && !administrationShown(state)) setPanel('protection');
-    const islet = isIsletSettingsPanel(panel) ? isletOfSettings(panel) : isIsletResourcesPanel(panel) ? isletOfResources(panel) : panel;
-    if (state && (isIsletPanel(islet) || isIsletSettingsPanel(panel) || isIsletResourcesPanel(panel)) && !state.environments.some(e => e.id === islet)) setPanel('home');
+    const islet = isIsletSettingsPanel(panel) ? isletOfSettings(panel) : isIsletBackupsPanel(panel) ? isletOfBackups(panel) : isIsletResourcesPanel(panel) ? isletOfResources(panel) : panel;
+    if (state && (isIsletPanel(islet) || isIsletSettingsPanel(panel) || isIsletBackupsPanel(panel) || isIsletResourcesPanel(panel)) && !state.environments.some(e => e.id === islet)) setPanel('home');
   }, [state, panel]);
   function openDeviceRules() { navigate('devices'); setDeviceRules(true); }
 
@@ -454,6 +457,7 @@ export default function App() {
       case 'exchanges': page = <ExchangesPage state={state} busy={busy} run={run}/>; break;
       case 'windows': page = <EnvironmentPage id={panel} state={state} busy={busy} run={run} navigate={navigate}/>; break;
       default: page = isIsletResourcesPanel(panel) ? <EnvironmentResourcesPage key={panel} id={isletOfResources(panel)} state={state} busy={busy} run={run}/>
+        : isIsletBackupsPanel(panel) ? <EnvironmentBackupsPage id={isletOfBackups(panel)} state={state} busy={busy} run={run}/>
         : isIsletSettingsPanel(panel) ? <EnvironmentSettingsPage id={isletOfSettings(panel)} state={state} busy={busy} run={run} openDeviceRules={openDeviceRules}/>
         : isIsletPanel(panel) ? <EnvironmentPage id={panel} state={state} busy={busy} run={run} navigate={navigate}/> : <Placeholder icon={pageIcons[panel] ?? LifeBuoy} title={titles[panel]} description=""/>;
     }
@@ -461,7 +465,7 @@ export default function App() {
   // The waves of the pages are in the colour of the interface, and in the
   // colour of the environment on its page.
   // The page of an islet, or that of its settings.
-  const settingsOf = isIsletSettingsPanel(panel) ? isletOfSettings(panel) : isIsletResourcesPanel(panel) ? isletOfResources(panel) : undefined;
+  const settingsOf = isIsletSettingsPanel(panel) ? isletOfSettings(panel) : isIsletBackupsPanel(panel) ? isletOfBackups(panel) : isIsletResourcesPanel(panel) ? isletOfResources(panel) : undefined;
   const environment = state?.environments.find(e => e.id === (settingsOf ?? panel));
   // Its archipelago under its name, leading to it on home; none when there
   // is only one: « Mes îlots » then leads straight to the islet.

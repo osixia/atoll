@@ -18,7 +18,9 @@ import (
 
 // StartIsletCreator launches the same separately usable executable. No
 // command, path, project, installation medium or network comes from the UI.
-func (p *API) StartIsletCreator() error {
+// The islets it adds go to the archipelago group, the last it was opened
+// from (placeAdded).
+func (p *API) StartIsletCreator(group string) error {
 	if !p.app.policy().UnverifiedAccepted(p.app.organizationNow()) {
 		return errIsletFilesDisabled
 	}
@@ -55,6 +57,9 @@ func (p *API) StartIsletCreator() error {
 		return errors.New("L’outil de création n’a pas pu s’ouvrir.")
 	}
 	go func() { _ = cmd.Wait() }()
+	p.app.mu.Lock()
+	p.app.creationGroup = group
+	p.app.mu.Unlock()
 	// Release the full-screen veil so the separate utility can be used.
 	p.app.hide()
 	return nil
@@ -81,6 +86,10 @@ func (a *App) serveCreation(parent context.Context) {
 		if err != nil {
 			return &creationv1.Response{Error: err.Error()}
 		}
+		a.mu.Lock()
+		group := a.creationGroup
+		a.mu.Unlock()
+		a.placeAdded(id, group)
 		return &creationv1.Response{Id: id}
 	})
 	if err != nil {
