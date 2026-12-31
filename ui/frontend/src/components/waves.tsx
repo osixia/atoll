@@ -17,6 +17,8 @@ function Drifting({layer, depth, width, height, still, children}: {layer: WaveLa
   </svg>;
 }
 
+// The waves and the lights (page-decor) go in high contrast (styles.css).
+
 // Waves at the bottom of the pages: in the colour of the
 // interface, or of the environment on its page. They fade upwards, under the
 // content. Out, they leave, as the veil closes, and come back when it opens.
@@ -27,7 +29,7 @@ function Drifting({layer, depth, width, height, still, children}: {layer: WaveLa
 export const PageWaves = memo(function PageWaves({color, seed, still, out, tint, strength = 1}: {color: string; seed: string; still?: boolean; out?: boolean; tint?: string; strength?: number}) {
   const ref = useDecorations<HTMLDivElement>();
   const id = `page-waves-${seed.replace(/\W/g, '')}`;
-  return <div ref={ref} aria-hidden data-rest-wave={still ? undefined : ''} data-wave-out={out ? '' : undefined} className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 w-full overflow-hidden transition-[color] duration-500 ease-in-out motion-reduce:transition-none"
+  return <div ref={ref} aria-hidden data-rest-wave={still ? undefined : ''} data-wave-out={out ? '' : undefined} className="page-decor pointer-events-none absolute inset-x-0 bottom-0 h-1/2 w-full overflow-hidden transition-[color] duration-500 ease-in-out motion-reduce:transition-none"
     style={{color: tint ?? waveColor(color)}}>
     {pageWaves(color, seed).map((layer, i) => <Drifting key={i} layer={layer} depth={i} width={pageWidth} height={pageHeight} still={still}>
       <defs>
@@ -58,7 +60,7 @@ export function PageLights({color, colors, output, places}: {color?: string; col
   const all = places ? Object.values(places) : [];
   if (!here || all.length < 2 || here.width <= 0 || here.height <= 0) {
     const light = (c: string, at: string) => `radial-gradient(70rem 60rem at ${at}, color-mix(in oklab, ${c} 55%, transparent), transparent 70%)`;
-    return <div aria-hidden className="pointer-events-none absolute inset-0" style={{backgroundImage: `${light(from, '5% 0%')}, ${light(to, '95% 100%')}`}}/>;
+    return <div aria-hidden className="page-decor pointer-events-none absolute inset-0" style={{backgroundImage: `${light(from, '5% 0%')}, ${light(to, '95% 100%')}`}}/>;
   }
   const left = Math.min(...all.map(p => p.x)), top = Math.min(...all.map(p => p.y));
   const width = Math.max(...all.map(p => p.x + p.width)) - left, height = Math.max(...all.map(p => p.y + p.height)) - top;
@@ -75,7 +77,7 @@ export function PageLights({color, colors, output, places}: {color?: string; col
     return light(i % 2 ? to : from, across >= down ? `${along} ${side}` : `${side} ${along}`);
   });
   const percent = (n: number, of: number) => `${(n / of * 100).toFixed(4)}%`;
-  return <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
+  return <div aria-hidden className="page-decor pointer-events-none absolute inset-0 overflow-hidden">
     <div className="absolute" style={{left: percent(left - here.x, here.width), top: percent(top - here.y, here.height),
       width: percent(width, here.width), height: percent(height, here.height),
       backgroundImage: lights.join(', ')}}/>

@@ -117,10 +117,12 @@
    the secondary texts readable at 7:1 at least (WCAG AAA) on the ground of
    their theme, the edges of cards, fields and buttons drawn plainly, the
    focus marked by a full ring, what is dimmed in the bar less so, its
-   pills outlined, and the waves fainter behind the texts. Only colours:
-   the layout and the sizes stay. */
+   pills outlined, and nothing drawn behind the texts: no lights, no waves,
+   no islet nor glow on the cards; the picture the person chose stays. The
+   layout and the sizes stay. */
 [data-contrast="high"] {
   --tile-edge: var(--border);
+  --tile-glow: none;
   --muted-foreground: oklch(0.38 0 0);
   --border: oklch(0.5 0 0);
   --input: oklch(0.45 0 0);
@@ -141,7 +143,7 @@
 [data-contrast="high"] :focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
 [data-contrast="high"] .opacity-50 { opacity: 0.75; }
 [data-contrast="high"] .border-foreground\/25 { border-color: color-mix(in oklab, var(--foreground) 70%, transparent); }
-[data-contrast="high"] .wave-layer { opacity: 0.4; }
+[data-contrast="high"] :is(.page-decor, .osixia-atoll-decor) { display: none; }
 
 @layer base {
   * { @apply border-border outline-ring/50; }
@@ -754,6 +756,16 @@ html[data-waves-out] [data-rest-wave] .wave-layer { translate: 0 100%; transitio
     animation: osixia-atoll-spin-in 620ms cubic-bezier(0.3, 0, 0.2, 1) both;
     & > :nth-child(1) { animation: osixia-atoll-spring-x 520ms ease-out 360ms both; }
     & > :nth-child(2) { animation: osixia-atoll-spring-y 520ms ease-out 440ms both; }
+  }
+
+  /* Palmtree (the card « Ajouter un îlot » of home): the cartoon of the
+     islets of the other cards, the palm squashed then swinging on its foot,
+     its fronds, two on the left and one on the right, flapping behind it. */
+  [data-icon-motion="palm"]:is(:hover, :focus-visible) .osixia-atoll-motion-icon {
+    transform-origin: 50% 92%;
+    animation: osixia-atoll-boing 950ms ease-out both;
+    & > :nth-child(-n+3) { transform-box: view-box; transform-origin: 13px 8px; animation: osixia-atoll-frond-left 820ms ease-out 120ms both; }
+    & > :nth-child(2) { animation-name: osixia-atoll-frond; }
   }
 
   /* An islet of the menu: its square floats as on the water, the movement

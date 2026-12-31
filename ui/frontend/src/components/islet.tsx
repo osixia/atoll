@@ -210,7 +210,7 @@ export function Islet({color, phase, sky, still, place = 'right-2 bottom-2'}: {c
 // The sea alone, where Islet has it, without islet nor wavelets, still: on the
 // card that adds an islet.
 export function IsletSea({color}: {color: string}) {
-  return <div aria-hidden="true" className="pointer-events-none absolute right-2 bottom-0 z-0 h-30 w-40 opacity-50 select-none dark:opacity-65" style={{color}}>
+  return <div aria-hidden="true" className="osixia-atoll-decor pointer-events-none absolute right-2 bottom-0 z-0 h-30 w-40 opacity-50 select-none dark:opacity-65" style={{color}}>
     <svg className="svg-unzoomed size-full origin-bottom-right scale-70" focusable="false" viewBox="0 0 160 120" overflow="visible">
       <path fill="currentColor" fillOpacity=".18" d={sea}/>
     </svg>

@@ -151,13 +151,15 @@ export function WavesSection({state, busy, run}: {state: State; busy: boolean; r
   const set = (next: {still?: boolean; hidden?: boolean; lightsHidden?: boolean}) => void run(() => api().SetWaves(next.still ?? still, next.hidden ?? hidden, next.lightsHidden ?? lightsHidden));
   const hiddenLocked = !!state.appearanceImposed?.wavesHidden, stillLocked = !!state.appearanceImposed?.wavesStill, lightsLocked = !!state.appearanceImposed?.lightsHidden;
   const picture = (state.backgroundPicture ?? 0) > 0;
+  // High contrast hides them, whatever is chosen here (styles.css).
+  const contrast = state.highContrast && 'Cachées pour l’instant : le contraste élevé est actif.';
   return <SettingsSection icon={<Waves/>} title="Vagues"
     description={hiddenLocked || stillLocked || lightsLocked ? `Le décor de la barre, des pages et du fond de l’écran. Fixé ${setBy(state, (['wavesHidden', 'wavesStill', 'lightsHidden'] as const).filter(key => state.appearanceImposed?.[key]))}.` : 'Le décor de la barre, des pages et du fond de l’écran.'}>
-    <SettingsRow title="Afficher les lueurs" htmlFor="lights-shown" whole description={picture ? 'Cachées pour l’instant : le fond d’écran les remplace.' : 'Les couleurs douces dans les coins, derrière les vagues.'}>
+    <SettingsRow title="Afficher les lueurs" htmlFor="lights-shown" whole description={contrast || (picture ? 'Cachées pour l’instant : le fond d’écran les remplace.' : 'Les couleurs douces dans les coins, derrière les vagues.')}>
       <FixLock state={state} setting="lightsHidden" what="l’affichage des lueurs" imposed={lightsLocked} busy={busy} run={run}/>
       <Switch id="lights-shown" checked={!lightsHidden} disabled={busy || lightsLocked} onCheckedChange={on => set({lightsHidden: !on})}/>
     </SettingsRow>
-    <SettingsRow title="Afficher les vagues" htmlFor="waves-shown" whole description={`Désactivé, il ne reste que ${picture ? 'le fond d’écran' : lightsHidden ? 'un fond uni' : 'les lueurs'}.`}>
+    <SettingsRow title="Afficher les vagues" htmlFor="waves-shown" whole description={contrast || `Désactivé, il ne reste que ${picture ? 'le fond d’écran' : lightsHidden ? 'un fond uni' : 'les lueurs'}.`}>
       <FixLock state={state} setting="wavesHidden" what="l’affichage des vagues" imposed={hiddenLocked} busy={busy} run={run}/>
       <Switch id="waves-shown" checked={!hidden} disabled={busy || hiddenLocked} onCheckedChange={on => set({hidden: !on})}/>
     </SettingsRow>

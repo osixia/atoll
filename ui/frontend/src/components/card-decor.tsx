@@ -25,7 +25,7 @@ export function cardSurface(look: HomeCards | undefined, color: string, outlined
   return {
     ...accent(color),
     backgroundColor: 'color-mix(in oklab, var(--foreground) 4.5%, transparent)',
-    backgroundImage: look === 'sober' ? 'none' : 'radial-gradient(ellipse 13rem 9rem at 90% 100%, color-mix(in oklab, var(--environment) 23%, transparent), transparent)',
+    backgroundImage: look === 'sober' ? 'none' : 'var(--tile-glow, radial-gradient(ellipse 13rem 9rem at 90% 100%, color-mix(in oklab, var(--environment) 23%, transparent), transparent))',
     // Under the edge too: the glow would repeat there.
     backgroundOrigin: 'border-box',
     borderColor: outlined ? color : 'var(--tile-edge, transparent)',

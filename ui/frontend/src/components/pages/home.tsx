@@ -212,10 +212,10 @@ function EnvironmentTile({environment: e, state, busy, arranging, run, navigate,
 // reader, when there are several.
 function AddIsletCard({state, group, archipelago}: {state: State; group?: string; archipelago?: string}) {
   const sober = state.homeCards === 'sober';
-  return <AddIsletDialog state={state} group={group} trigger={<Button variant="ghost" aria-label={archipelago ? `Ajouter un îlot dans ${archipelago}` : undefined}
+  return <AddIsletDialog state={state} group={group} trigger={<Button variant="ghost" data-icon-motion="palm" aria-label={archipelago ? `Ajouter un îlot dans ${archipelago}` : undefined}
     className={cn('relative isolate h-full min-h-39 w-full gap-3 overflow-hidden rounded-3xl border-[1.5px] text-base hover:bg-transparent hover:text-foreground dark:hover:bg-transparent', cardHover)}
     style={{borderColor: 'var(--tile-edge, transparent)', backgroundColor: 'color-mix(in oklab, var(--foreground) 2%, transparent)', backgroundOrigin: 'border-box',
-      backgroundImage: sober ? 'none' : 'radial-gradient(ellipse 13rem 9rem at 90% 100%, color-mix(in oklab, var(--primary) 18%, transparent), transparent)'}}>
+      backgroundImage: sober ? 'none' : 'var(--tile-glow, radial-gradient(ellipse 13rem 9rem at 90% 100%, color-mix(in oklab, var(--primary) 18%, transparent), transparent))'}}>
     {!sober && <IsletSea color="var(--primary)"/>}
     <span aria-hidden="true" className="relative z-10 [&>svg]:size-7.5!"><IsletGlyph state={state} sober="add" gradient/></span>
     <span className="relative z-10">Ajouter un îlot</span>
