@@ -30,6 +30,8 @@ Les opérations passent par des adaptateurs Go derrière des interfaces métier 
 
 La session hôte utilise Wayland ; X11 est exclu, car tout client de la session pourrait y enregistrer les frappes destinées aux autres fenêtres, VM comprises. Le compositeur est labwc, Sway restant un repli. Le produit pilote fenêtres et écrans par les protocoles Wayland standard et wlroots, sans IPC propre au compositeur, pour rester portable. La configuration retire les raccourcis, menus et actions par défaut non prévus, la minimisation des fenêtres, et désactive le changement de console virtuelle. labwc 0.9 n’offre pas l’inhibition des raccourcis (`keyboard-shortcuts-inhibit`) : l’hôte garde les touches de luminosité, de volume, de coupure du micro et d’alimentation, ainsi que le raccourci de la section [10.6](peripheriques.md#s10-6). Les autres touches vont à la fenêtre active.
 
+**Rendu de l’interface.** WebKit transmet ses images au compositeur par la mémoire de la carte graphique (DMA-BUF), sur toutes les cartes. L’interface rétablit ce chemin sur les cartes NVIDIA, où Wails le coupe : le processeur y recopierait sinon chaque image, trop lentement pour un grand écran. **Limite** : avec certains pilotes NVIDIA, surtout anciens, les fenêtres de l’interface peuvent rester blanches. Aucun repli automatique ne le corrige : l’interface est alors inutilisable jusqu’à un changement de pilote.
+
 <a name="s10-2"></a>
 
 ### 10.2 Multi-écran pour les VM
