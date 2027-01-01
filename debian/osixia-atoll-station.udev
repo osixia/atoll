@@ -3,4 +3,6 @@
 # of the USB VM (ARCHITECTURE.md 11.6.1, « Quels contrôleurs »): the
 # compositor leaves their own input devices alone, and reads the virtual
 # ones osixia-atoll-agent makes for them (uinput), which no USB device holds.
-ACTION!="remove", SUBSYSTEM=="input", SUBSYSTEMS=="usb", ENV{LIBINPUT_IGNORE_DEVICE}="1"
+# Not on the system of the installation, where no agent runs to give them: a
+# computer whose only keyboard is on USB could not be installed.
+ACTION!="remove", SUBSYSTEM=="input", SUBSYSTEMS=="usb", IMPORT{cmdline}!="osixia-atoll.install", ENV{LIBINPUT_IGNORE_DEVICE}="1"
