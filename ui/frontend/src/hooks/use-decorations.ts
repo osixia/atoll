@@ -9,6 +9,7 @@ type Decoration = {
 // One clock for decorative loops in this window. Independent CSS animations
 // keep WebKit painting continuously, even for invisible parts of an SVG.
 // Advancing their paused timelines together preserves CSS easing and delays.
+// The waves of the pages drift by WebKit alone instead (waves.tsx).
 // Controls, progress indicators and finite entrance/hover animations stay native.
 const decorations = new Set<Decoration>();
 let timer: ReturnType<typeof setInterval> | undefined;

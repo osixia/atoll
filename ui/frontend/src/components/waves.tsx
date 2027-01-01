@@ -7,8 +7,7 @@ import { pageHeight, pageWaves, pageWaveTopOpacity, pageWidth, waveColor, type W
 
 // A layer of waves, twice as wide as its box, drifting to the left at its
 // pace, animated by WebKit alone: moved from the clock of the decorations,
-// its positions show at uneven intervals, and fewer of them cost as much.
-// Its loop pauses at rest and once left (styles.css). Still when less
+// its positions show at uneven intervals. Its loop pauses at rest and once left (styles.css). Still when less
 // motion is requested, or when the personalization asks for still waves.
 // Its depth, from 0 at the back, paces how it comes and leaves (styles.css).
 function Drifting({layer, depth, width, height, still, children}: {layer: WaveLayer; depth: number; width: number; height: number; still?: boolean; children: ReactNode}) {

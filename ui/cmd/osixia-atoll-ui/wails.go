@@ -49,9 +49,10 @@ func assets(files fs.FS) application.AssetOptions {
 // processor at every frame.
 const gpu = application.WebviewGpuPolicyOnDemand
 
-// Wails turns off the DMA-BUF renderer of WebKit as soon as it finds an
-// NVIDIA card, for old drivers that showed blank windows: every frame is then
-// copied by the processor, too slow for a large screen. Its init has run
-// before this one, and WebKit reads the variable at its first window; the
-// windows of the screens, started by this program, inherit it.
+// Wails turns off the DMA-BUF renderer of WebKit when the proprietary driver
+// of NVIDIA renders, for the blank windows and the crashes it may cause
+// (ARCHITECTURE.md 10, « Rendu de l’interface »): every frame is then copied
+// by the processor, too slow for a large screen. Its init has run before this
+// one, and WebKit reads the variable at its first window; the windows of the
+// screens, started by this program, inherit it.
 func init() { _ = os.Setenv("WEBKIT_DISABLE_DMABUF_RENDERER", "0") }
