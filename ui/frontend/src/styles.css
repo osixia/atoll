@@ -179,6 +179,9 @@
 /* The window of the interface, hidden (blankPage): its waves leave at once,
    unseen, and rise as above when it shows. */
 html[data-waves-out] [data-rest-wave] .wave-layer { translate: 0 100%; transition: none; }
+/* Resting or left, their drift pauses where it is: WebKit would go on
+   drawing it, unseen. */
+:is(html:is([data-decorations-resting], [data-waves-out]) [data-rest-wave], [data-rest-wave][data-wave-out]) .wave-layer { animation-play-state: paused; }
 @media (prefers-reduced-motion: reduce) {
   [data-rest-wave] .wave-layer { transition: none; }
   :is(html[data-decorations-resting] [data-rest-wave], [data-rest-wave][data-wave-out]) .wave-layer { translate: none; }

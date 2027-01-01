@@ -52,7 +52,8 @@ function wavePath(next: () => number, shape: Shape, width: number, bottom: numbe
 // A layer of waves, from the back: its opacity, its path across two widths,
 // and the seconds it takes to drift by one width, slower at the back.
 export interface WaveLayer { opacity: number; d: string; seconds: number }
-// The reduced cadence of the drift.
+// The reduced cadence of the clock of the decorations (useDecorations); the
+// waves of the pages drift on their own, in WebKit (PageWaves).
 export const wavePositionsPerSecond = 20;
 // Decorations keep the same saturated violet in both themes.
 export const waveViolet = themeViolet;

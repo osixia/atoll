@@ -3,16 +3,17 @@ import type { ScreenPlace } from '@/bridge';
 import { useDecorations } from '@/hooks/use-decorations';
 import { cn } from '@/lib/utils';
 import { themeViolet } from '@/lib/colors';
-import { pageHeight, pageWaves, pageWaveTopOpacity, pageWidth, waveColor, wavePositionsPerSecond, type WaveLayer } from '@/lib/waves';
+import { pageHeight, pageWaves, pageWaveTopOpacity, pageWidth, waveColor, type WaveLayer } from '@/lib/waves';
 
 // A layer of waves, twice as wide as its box, drifting to the left at its
-// pace. CSS steps bound the native cadence; useDecorations also advances it
-// on the same clock as the other drawings in this window. Still when less
+// pace, animated by WebKit alone: moved from the clock of the decorations,
+// its positions show at uneven intervals, and fewer of them cost as much.
+// Its loop pauses at rest and once left (styles.css). Still when less
 // motion is requested, or when the personalization asks for still waves.
 // Its depth, from 0 at the back, paces how it comes and leaves (styles.css).
 function Drifting({layer, depth, width, height, still, children}: {layer: WaveLayer; depth: number; width: number; height: number; still?: boolean; children: ReactNode}) {
   return <svg className={cn('wave-layer absolute inset-y-0 left-0 h-full w-[200%]', !still && 'will-change-transform motion-safe:animate-wave-drift')}
-    style={{'--wave-depth': depth, animationDuration: `${layer.seconds}s`, animationTimingFunction: `steps(${layer.seconds * wavePositionsPerSecond}, end)`} as CSSProperties} viewBox={`0 0 ${2 * width} ${height}`} preserveAspectRatio="none">
+    style={{'--wave-depth': depth, animationDuration: `${layer.seconds}s`} as CSSProperties} viewBox={`0 0 ${2 * width} ${height}`} preserveAspectRatio="none">
     {children}
   </svg>;
 }
@@ -29,7 +30,7 @@ function Drifting({layer, depth, width, height, still, children}: {layer: WaveLa
 export const PageWaves = memo(function PageWaves({color, seed, still, out, tint, strength = 1}: {color: string; seed: string; still?: boolean; out?: boolean; tint?: string; strength?: number}) {
   const ref = useDecorations<HTMLDivElement>();
   const id = `page-waves-${seed.replace(/\W/g, '')}`;
-  return <div ref={ref} aria-hidden data-rest-wave={still ? undefined : ''} data-wave-out={out ? '' : undefined} className="page-decor pointer-events-none absolute inset-x-0 bottom-0 h-1/2 w-full overflow-hidden transition-[color] duration-500 ease-in-out motion-reduce:transition-none"
+  return <div ref={ref} aria-hidden data-native-decoration="" data-rest-wave={still ? undefined : ''} data-wave-out={out ? '' : undefined} className="page-decor pointer-events-none absolute inset-x-0 bottom-0 h-1/2 w-full overflow-hidden transition-[color] duration-500 ease-in-out motion-reduce:transition-none"
     style={{color: tint ?? waveColor(color)}}>
     {pageWaves(color, seed).map((layer, i) => <Drifting key={i} layer={layer} depth={i} width={pageWidth} height={pageHeight} still={still}>
       <defs>
