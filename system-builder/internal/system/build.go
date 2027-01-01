@@ -55,6 +55,10 @@ var basePackages = []string{
 	// outputs for PipeWire. Without them, no card, and the wait for the
 	// sound before the modules are locked (modules.go) reaches its limit.
 	"firmware-sof-signed", "alsa-ucm-conf",
+	// The firmware of AMD's graphics, which amdgpu loads into the card, from
+	// non-free-firmware (ARCHITECTURE.md 13.3): without it, no card, labwc
+	// does not start and the screen stays black, from the installation on.
+	"firmware-amd-graphics",
 	// The audit of the kernel of the secure journal, running while the
 	// option is on (audit.go, ARCHITECTURE.md 13.2).
 	"auditd",
